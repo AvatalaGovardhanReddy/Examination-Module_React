@@ -94,10 +94,7 @@ export default function ExamCreation() {
         </div>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <tbody>
-            <tr><td style={{ fontWeight: 600, padding: '6px 0', width: 140 }}>Program</td><td>{e.program}</td></tr>
-            <tr><td style={{ fontWeight: 600, padding: '6px 0' }}>Program Code</td><td>{e.programCode || '—'}</td></tr>
-            <tr><td style={{ fontWeight: 600, padding: '6px 0' }}>Semester</td><td>{e.sem}</td></tr>
-            <tr><td style={{ fontWeight: 600, padding: '6px 0' }}>Exam Type</td><td>{e.type}</td></tr>
+            <tr><td style={{ fontWeight: 600, padding: '6px 0', width: 140 }}>Exam Type</td><td>{e.type}</td></tr>
             <tr><td style={{ fontWeight: 600, padding: '6px 0' }}>Control Mode</td><td>{m.label}</td></tr>
             <tr><td style={{ fontWeight: 600, padding: '6px 0' }}>Exam Dates</td><td>{e.startDate} – {e.endDate}</td></tr>
             <tr><td style={{ fontWeight: 600, padding: '6px 0' }}>Status</td><td><span className="badge badge-warning">{e.status}</span></td></tr>
@@ -156,10 +153,7 @@ export default function ExamCreation() {
         </div>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <tbody>
-            <tr><td style={{ fontWeight: 600, padding: '6px 0', width: 140 }}>Program</td><td>{e.program}</td></tr>
-            <tr><td style={{ fontWeight: 600, padding: '6px 0' }}>Program Code</td><td>{e.programCode || '—'}</td></tr>
-            <tr><td style={{ fontWeight: 600, padding: '6px 0' }}>Semester</td><td>{e.sem}</td></tr>
-            <tr><td style={{ fontWeight: 600, padding: '6px 0' }}>Exam Type</td><td>{e.type}</td></tr>
+            <tr><td style={{ fontWeight: 600, padding: '6px 0', width: 140 }}>Exam Type</td><td>{e.type}</td></tr>
             <tr><td style={{ fontWeight: 600, padding: '6px 0' }}>Control Mode</td><td>{m.label} — {m.desc}</td></tr>
             <tr><td style={{ fontWeight: 600, padding: '6px 0' }}>Exam Dates</td><td>{e.startDate} – {e.endDate}</td></tr>
             <tr><td style={{ fontWeight: 600, padding: '6px 0' }}>Status</td><td>{e.status}</td></tr>
@@ -249,7 +243,7 @@ export default function ExamCreation() {
           <div className="table-wrap">
             <table>
               <thead>
-                <tr><th>Exam</th><th>Program</th><th>Program Code</th><th>Sem</th><th>Type</th><th>Mode</th><th>Start Date</th><th>End Date</th><th>Status</th><th></th></tr>
+                <tr><th>Exam</th><th>Type</th><th>Mode</th><th>Start Date</th><th>End Date</th><th>Status</th><th></th></tr>
               </thead>
               <tbody>
                 {filteredExams.map((e) => {
@@ -258,9 +252,6 @@ export default function ExamCreation() {
                   return (
                     <tr key={e.label}>
                       <td>{e.label}</td>
-                      <td>{e.program}</td>
-                      <td>{e.programCode || '—'}</td>
-                      <td>{e.sem}</td>
                       <td>{e.type}</td>
                       <td><span className={`badge ${modeBadgeClass}`}>{m.label}</span></td>
                       <td>{e.startDate}</td>

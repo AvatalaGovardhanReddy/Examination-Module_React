@@ -1,6 +1,6 @@
 import { eligibilityExams } from '../data/eligibilityExams.js';
 import { registrationSubjects, resolveSubjectCode } from '../data/registrationSubjects.js';
-import { examSubjectCatalog } from '../data/examTimetables.js';
+import { useSubjectCatalogStore } from '../store/useSubjectCatalogStore.js';
 import { computeEligibility } from './eligibility.js';
 import { parseDisplayDate, DEMO_TODAY } from './demoDate.js';
 
@@ -50,7 +50,7 @@ export function getRegistrationRoster(examLabel, { eligibilityOverrides, feePaym
   const examConfig = eligibilityExams[examLabel] || eligibilityExams['Sem IV Regular Apr 2026'];
   const eligible = examConfig.students.filter((s) => isRegistrationEligible(s, eligibilityOverrides));
   const cfg = registrationSubjects[examLabel] || registrationSubjects['Sem IV Regular Apr 2026'];
-  const catalog = examSubjectCatalog[examLabel] || [];
+  const catalog = useSubjectCatalogStore.getState().getSubjects(examLabel);
   const lateFeeApplies = !!(feeStructure && feeStructure.registrationEnd && DEMO_TODAY > parseDisplayDate(feeStructure.registrationEnd));
 
   return eligible.map((s) => {

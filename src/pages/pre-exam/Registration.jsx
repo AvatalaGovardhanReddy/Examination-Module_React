@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { eligibilityExams } from '../../data/eligibilityExams.js';
 import { getExamSubjectOptions } from '../../data/registrationSubjects.js';
@@ -7,7 +8,9 @@ import { downloadHtmlDocument } from '../../lib/downloadHtmlDocument.js';
 import { useAuthStore } from '../../store/useAuthStore.js';
 import { useEligibilityStore } from '../../store/useEligibilityStore.js';
 import { useFeeStructureStore } from '../../store/useFeeStructureStore.js';
+import { useExamFormStore } from '../../store/useExamFormStore.js';
 import { useRegistrationStore } from '../../store/useRegistrationStore.js';
+import { useSubjectCatalogStore } from '../../store/useSubjectCatalogStore.js';
 import { useModal } from '../../lib/ModalProvider.jsx';
 import { useToast } from '../../lib/ToastProvider.jsx';
 import { useTableSearch } from '../../lib/useTableSearch.js';
@@ -15,6 +18,152 @@ import SearchInput from '../../components/shared/SearchInput.jsx';
 
 const APPROVAL_BADGE = { Approved: 'badge-success', Pending: 'badge-warning', Rejected: 'badge-danger' };
 const FEE_BADGE = { Paid: 'badge-success', Pending: 'badge-warning', Failed: 'badge-danger' };
+
+// Opens inline at the top of the Registration page (not a modal, not a
+// separate route) when the "Exam Form" button is clicked. Builds the
+// curated subset of subjects students actually see and can apply for —
+// distinct from Fee Structure, which only declares each subject's fee.
+// Selecting a subject here just fetches (read-only) whatever fee Fee
+// Structure already set for it. Remounted (`key={examLabel}` at the call
+// site) whenever the exam changes, so its draft state doesn't leak across
+// exams.
+function ExamFormPanel({ examLabel }) {
+  const { showToast } = useToast();
+  const feeStructure = useFeeStructureStore((s) => s.getStructure(examLabel));
+  const examForm = useExamFormStore((s) => s.getForm(examLabel));
+  const saveSubjects = useExamFormStore((s) => s.saveSubjects);
+  const publishForm = useExamFormStore((s) => s.publish);
+  const catalog = useSubjectCatalogStore((s) => s.getSubjects(examLabel));
+  // This exam label spans every program sitting Sem IV the same week (see
+  // examTimetables.js), so the raw catalog is a flat mix of every program's
+  // subjects. Default the picker to just the first program instead of
+  // showing all of them at once — "All Programs" is still one filter away
+  // for anyone who does want the full cross-program list.
+  const programs = [...new Set(catalog.map((s) => s.program).filter(Boolean))];
+  const [programFilter, setProgramFilter] = useState(programs[0] || '');
+  const filteredCatalog = programFilter ? catalog.filter((s) => s.program === programFilter) : catalog;
+
+  const [draftCodes, setDraftCodes] = useState(examForm.subjectCodes);
+  const [pickedCode, setPickedCode] = useState(filteredCatalog[0]?.code || '');
+
+  const nameFor = (code) => catalog.find((s) => s.code === code)?.name || code;
+  const feeFor = (code) => feeStructure.subjectFees[code] || 0;
+  const programFor = (code) => catalog.find((s) => s.code === code)?.program;
+  const visibleDraftCodes = programFilter ? draftCodes.filter((c) => programFor(c) === programFilter) : draftCodes;
+
+  const handleProgramFilter = (value) => {
+    setProgramFilter(value);
+    const nextCatalog = value ? catalog.filter((s) => s.program === value) : catalog;
+    setPickedCode(nextCatalog[0]?.code || '');
+  };
+
+  const addSubject = () => {
+    if (!pickedCode || draftCodes.includes(pickedCode)) return;
+    setDraftCodes((prev) => [...prev, pickedCode]);
+  };
+  const removeSubject = (code) => setDraftCodes((prev) => prev.filter((c) => c !== code));
+
+  const handleSave = () => {
+    saveSubjects(examLabel, draftCodes);
+    showToast('Exam Form subjects saved');
+  };
+
+  const handlePublish = () => {
+    if (draftCodes.length === 0) {
+      showToast('Add at least one subject before publishing');
+      return;
+    }
+    saveSubjects(examLabel, draftCodes);
+    publishForm(examLabel);
+    showToast('Exam Form published — students can now see and apply for it');
+  };
+
+  return (
+    <div className="card" style={{ marginBottom: 16 }}>
+      <div className="card-header">
+        <h3>
+          <i className="fas fa-file-signature" /> Exam Form — {examLabel}
+        </h3>
+        <span className={`badge ${examForm.published ? 'badge-success' : 'badge-warning'}`}>{examForm.published ? 'Published to Students' : 'Not Published'}</span>
+      </div>
+      <div className="card-body">
+        <p className="text-muted" style={{ marginTop: 0 }}>
+          Add the subjects this exam's registration form should offer to students. Each subject's fee is fetched from Fee Structure — set it there first if it shows ₹0.
+        </p>
+        <div className="filter-bar" style={{ marginBottom: 16 }}>
+          <select className="form-control" value={programFilter} onChange={(e) => handleProgramFilter(e.target.value)}>
+            <option value="">All Programs</option>
+            {programs.map((p) => (
+              <option key={p} value={p}>
+                {p}
+              </option>
+            ))}
+          </select>
+          <select className="form-control" value={pickedCode} onChange={(e) => setPickedCode(e.target.value)}>
+            {filteredCatalog.map((s) => (
+              <option key={s.code} value={s.code}>
+                {s.name} ({s.code}){s.program ? ` — ${s.program}` : ''}
+              </option>
+            ))}
+          </select>
+          <span className="chip">
+            <i className="fas fa-rupee-sign" /> Fee: ₹{feeFor(pickedCode)} (from Fee Structure)
+          </span>
+          <button className="btn btn-sm btn-primary" onClick={addSubject}>
+            <i className="fas fa-plus" /> Add
+          </button>
+        </div>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Subject</th>
+                <th>Code</th>
+                <th>Fee (₹)</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {visibleDraftCodes.length === 0 && (
+                <tr>
+                  <td colSpan={4} className="text-center text-muted" style={{ padding: 16 }}>
+                    {draftCodes.length === 0 ? 'No subjects added yet.' : `No ${programFilter} subjects added yet.`}
+                  </td>
+                </tr>
+              )}
+              {visibleDraftCodes.map((code) => (
+                <tr key={code}>
+                  <td>{nameFor(code)}</td>
+                  <td style={{ fontFamily: 'monospace' }}>{code}</td>
+                  <td>{feeFor(code)}</td>
+                  <td>
+                    <button className="btn btn-sm btn-danger" onClick={() => removeSubject(code)}>
+                      Remove
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="flex-between mt-2">
+          <button className="btn btn-sm" onClick={handleSave}>
+            <i className="fas fa-save" /> Save
+          </button>
+          {examForm.published ? (
+            <span className="badge badge-success" style={{ padding: '6px 10px' }}>
+              <i className="fas fa-check-circle" /> Published to Students
+            </span>
+          ) : (
+            <button className="btn btn-sm btn-success" onClick={handlePublish}>
+              <i className="fas fa-bullhorn" /> Publish
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function Registration() {
   const navigate = useNavigate();
@@ -25,6 +174,7 @@ export default function Registration() {
   const openExam = useAuthStore((s) => s.openExam);
   const eligibilityOverrides = useEligibilityStore((s) => s.overrides);
   const feeStructure = useFeeStructureStore((s) => s.getStructure(currentExamLabel));
+  const [showExamForm, setShowExamForm] = useState(false);
 
   const subjectFilter = useRegistrationStore((s) => s.subjectFilter);
   const approvals = useRegistrationStore((s) => s.approvals);
@@ -221,6 +371,9 @@ ${rows}
         <button className="btn btn-sm" onClick={() => navigate('/fee-structure')}>
           <i className="fas fa-rupee-sign" /> Fee Structure {feeStructure.published ? '' : '(Not Published)'}
         </button>
+        <button className={`btn btn-sm ${showExamForm ? 'btn-primary' : ''}`} onClick={() => setShowExamForm((v) => !v)}>
+          <i className="fas fa-file-signature" /> Exam Form
+        </button>
         <div className="flex gap-2" style={{ marginLeft: 'auto' }}>
           {!isAutonomous && (
             <button className="btn btn-sm" onClick={downloadRegistrationReport}>
@@ -229,58 +382,62 @@ ${rows}
           )}
         </div>
       </div>
-      <div className="card">
-        <div className="card-header">
-          <h3><i className="fas fa-file-signature" /> Exam Registration / Exam Form</h3>
-          <div className="flex gap-2">
-            <SearchInput value={query} onChange={setQuery} placeholder="Search students..." />
-            {isAffiliated ? (
-              <button className="btn btn-success btn-sm" onClick={importUniversityRegistrationList}>
-                <i className="fas fa-file-import" /> Import University List
-              </button>
-            ) : (
-              <button className="btn btn-success btn-sm" onClick={finalApproveAllRegistrations}>
-                <i className="fas fa-check" /> Final Approve All
-              </button>
-            )}
+      {showExamForm ? (
+        <ExamFormPanel key={currentExamLabel} examLabel={currentExamLabel} />
+      ) : (
+        <div className="card">
+          <div className="card-header">
+            <h3><i className="fas fa-file-signature" /> Exam Registration Roster</h3>
+            <div className="flex gap-2">
+              <SearchInput value={query} onChange={setQuery} placeholder="Search students..." />
+              {isAffiliated ? (
+                <button className="btn btn-success btn-sm" onClick={importUniversityRegistrationList}>
+                  <i className="fas fa-file-import" /> Import University List
+                </button>
+              ) : (
+                <button className="btn btn-success btn-sm" onClick={finalApproveAllRegistrations}>
+                  <i className="fas fa-check" /> Final Approve All
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="card-body">
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Student</th><th>Subjects Registered</th><th>Fee Due</th><th>Fee Status</th><th>Confirmed</th><th>Approval</th><th></th></tr>
+                </thead>
+                <tbody>
+                  {displayRoster.length === 0 && (
+                    <tr><td colSpan={7} className="text-center text-muted" style={{ padding: 20 }}>{subjectFilter ? 'No students registered for this subject.' : 'No eligible students to register for this exam.'}</td></tr>
+                  )}
+                  {displayRoster.map((r) => (
+                    <tr key={r.id}>
+                      <td>{r.name} ({r.id})</td>
+                      <td>{formatRegisteredSubjects(r)}{r.backlog ? ' (Backlog)' : ''}</td>
+                      <td>₹{r.totalDue ?? 0}{r.lateFeeApplies ? ' *' : ''}</td>
+                      <td><span className={`badge ${FEE_BADGE[r.feeStatus] || 'badge-warning'}`}>{r.feeStatus}</span></td>
+                      <td><span className={`badge ${r.confirmed ? 'badge-success' : 'badge-warning'}`}>{r.confirmed ? 'Confirmed' : '—'}</span></td>
+                      <td><span className={`badge ${APPROVAL_BADGE[r.approval]}`}>{r.approval}</span></td>
+                      <td>
+                        <div className="flex gap-2">
+                          {r.feeStatus !== 'Paid' && (
+                            <button className="btn btn-sm btn-success" onClick={() => payRegistrationFee(r.id)}>
+                              <i className="fas fa-rupee-sign" /> Pay Fee
+                            </button>
+                          )}
+                          <button className="btn btn-sm btn-primary" onClick={() => viewRegistrationStudent(r.id)}>View</button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="text-muted" style={{ fontSize: 12, marginTop: 12 }}>* includes the late fine — registration window has closed for this exam.</div>
           </div>
         </div>
-        <div className="card-body">
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr><th>Student</th><th>Subjects Registered</th><th>Fee Due</th><th>Fee Status</th><th>Confirmed</th><th>Approval</th><th></th></tr>
-              </thead>
-              <tbody>
-                {displayRoster.length === 0 && (
-                  <tr><td colSpan={7} className="text-center text-muted" style={{ padding: 20 }}>{subjectFilter ? 'No students registered for this subject.' : 'No eligible students to register for this exam.'}</td></tr>
-                )}
-                {displayRoster.map((r) => (
-                  <tr key={r.id}>
-                    <td>{r.name} ({r.id})</td>
-                    <td>{formatRegisteredSubjects(r)}{r.backlog ? ' (Backlog)' : ''}</td>
-                    <td>₹{r.totalDue ?? 0}{r.lateFeeApplies ? ' *' : ''}</td>
-                    <td><span className={`badge ${FEE_BADGE[r.feeStatus] || 'badge-warning'}`}>{r.feeStatus}</span></td>
-                    <td><span className={`badge ${r.confirmed ? 'badge-success' : 'badge-warning'}`}>{r.confirmed ? 'Confirmed' : '—'}</span></td>
-                    <td><span className={`badge ${APPROVAL_BADGE[r.approval]}`}>{r.approval}</span></td>
-                    <td>
-                      <div className="flex gap-2">
-                        {r.feeStatus !== 'Paid' && (
-                          <button className="btn btn-sm btn-success" onClick={() => payRegistrationFee(r.id)}>
-                            <i className="fas fa-rupee-sign" /> Pay Fee
-                          </button>
-                        )}
-                        <button className="btn btn-sm btn-primary" onClick={() => viewRegistrationStudent(r.id)}>View</button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className="text-muted" style={{ fontSize: 12, marginTop: 12 }}>* includes the late fine — registration window has closed for this exam.</div>
-        </div>
-      </div>
+      )}
     </div>
   );
 }

@@ -84,7 +84,11 @@ export default function HallTicket() {
     const s = getRegistrationRoster(label, regDeps).find((st) => st.id === studentId);
     if (!s) return;
     const seatNumber = computeSeatNumbers(getRegistrationRoster(label, regDeps), label)[studentId];
-    downloadHallTicket({ student: s, examLabel: label, seatNumber, mode: MODE_INFO[currentMode], timetableSlots: getSlots(label), showToast });
+    // Only the subjects this student actually registered for — not every
+    // subject on the exam's timetable — so the hall ticket lists exactly
+    // what they applied and paid for.
+    const registeredSlots = getSlots(label).filter((slot) => s.subjectCodes.includes(slot.code));
+    downloadHallTicket({ student: s, examLabel: label, seatNumber, mode: MODE_INFO[currentMode], timetableSlots: registeredSlots, showToast });
   };
 
   return (

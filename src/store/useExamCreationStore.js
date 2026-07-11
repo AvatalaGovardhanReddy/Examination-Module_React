@@ -6,10 +6,13 @@ import { useAuthStore } from './useAuthStore.js';
 // static. Fee amounts/publishing live entirely in useFeeStructureStore now
 // (per-subject fee heads, not one flat number per exam) — this store only
 // owns the exam's own identity/schedule/mode/status.
+// `type` is one of the same two options Create New Exam's Exam Type
+// dropdown now offers (Internal Exam / External Exam) — autonomous, ERP-run
+// exams are Internal; the affiliated, university-controlled one is External.
 const INITIAL_RECENT_EXAMS = [
-  { label: 'Sem IV Regular Apr 2026', program: 'B.E. Computer', programCode: 'COMP', sem: 'IV', type: 'Regular', mode: 'autonomous', status: 'Active', startDate: '10 Apr 2026', endDate: '20 Apr 2026' },
-  { label: 'Sem VI Regular Apr 2026', program: 'B.E. Computer', programCode: 'COMP', sem: 'VI', type: 'Regular', mode: 'autonomous', status: 'Pre-Exam', startDate: '08 Apr 2026', endDate: '22 Apr 2026' },
-  { label: 'Sem II Supplementary Jan 2026', program: 'B.E. Computer', programCode: 'COMP', sem: 'II', type: 'Supplementary', mode: 'affiliated', status: 'Closed', startDate: '12 Jan 2026', endDate: '20 Jan 2026' },
+  { label: 'Sem IV Regular Apr 2026', program: 'B.E. Computer', programCode: 'COMP', sem: 'IV', type: 'Internal Exam', mode: 'autonomous', status: 'Active', startDate: '10 Apr 2026', endDate: '20 Apr 2026' },
+  { label: 'Sem VI Regular Apr 2026', program: 'B.E. Computer', programCode: 'COMP', sem: 'VI', type: 'Internal Exam', mode: 'autonomous', status: 'Pre-Exam', startDate: '08 Apr 2026', endDate: '22 Apr 2026' },
+  { label: 'Sem II Supplementary Jan 2026', program: 'B.E. Computer', programCode: 'COMP', sem: 'II', type: 'External Exam', mode: 'affiliated', status: 'Closed', startDate: '12 Jan 2026', endDate: '20 Jan 2026' },
 ];
 
 // Clicking "Open"/"View" on any Recent Exams row shows a real info popup for

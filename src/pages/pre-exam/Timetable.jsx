@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { eligibilityExams } from '../../data/eligibilityExams.js';
-import { getExamSubjects } from '../../data/examTimetables.js';
 import { useAuthStore } from '../../store/useAuthStore.js';
 import { useTimetableStore } from '../../store/useTimetableStore.js';
+import { useSubjectCatalogStore } from '../../store/useSubjectCatalogStore.js';
 import { useModal } from '../../lib/ModalProvider.jsx';
 import { useToast } from '../../lib/ToastProvider.jsx';
 import { useTableSearch } from '../../lib/useTableSearch.js';
@@ -44,7 +44,7 @@ function AddSlotForm({ examLabel, onAdded }) {
   const { closeModal } = useModal();
   const { showToast } = useToast();
   const addSlot = useTimetableStore((s) => s.addSlot);
-  const examSubjects = useMemo(() => getExamSubjects(examLabel), [examLabel]);
+  const examSubjects = useSubjectCatalogStore((s) => s.getSubjects(examLabel));
 
   const todayISO = new Date().toISOString().slice(0, 10);
   const [date, setDate] = useState(todayISO);

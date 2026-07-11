@@ -1,10 +1,62 @@
+import { useState } from 'react';
 import { eligibilityExams } from '../../data/eligibilityExams.js';
-import { getExamSubjects } from '../../data/examTimetables.js';
 import { useAuthStore } from '../../store/useAuthStore.js';
 import { useFeeStructureStore } from '../../store/useFeeStructureStore.js';
-import { useModal } from '../../lib/ModalProvider.jsx';
+import { useSubjectCatalogStore } from '../../store/useSubjectCatalogStore.js';
 import { useToast } from '../../lib/ToastProvider.jsx';
+import { useModal } from '../../lib/ModalProvider.jsx';
 import { toISODate, fromISODate } from '../../lib/demoDate.js';
+
+// Add Subject form — its own component so its draft fields (name/code/
+// program/fee) reset cleanly on every successful add without touching the
+// page's own state. Program is a dropdown of programs that already have
+// subjects on this exam (not free text) since a genuinely new program would
+// also need an entry in data/programs.js's seat-number-code mapping —
+// out of scope for "add a subject to price."
+function AddSubjectForm({ examLabel, programs }) {
+  const { showToast } = useToast();
+  const addSubject = useSubjectCatalogStore((s) => s.addSubject);
+  const setSubjectFee = useFeeStructureStore((s) => s.setSubjectFee);
+  const [name, setName] = useState('');
+  const [code, setCode] = useState('');
+  const [program, setProgram] = useState(programs[0] || '');
+  const [fee, setFee] = useState('');
+
+  const handleAdd = () => {
+    const trimmedName = name.trim();
+    const trimmedCode = code.trim().toUpperCase();
+    if (!trimmedName || !trimmedCode || !program) {
+      showToast('Enter a subject name, code and program before adding');
+      return;
+    }
+    const error = addSubject(examLabel, { code: trimmedCode, name: trimmedName, program });
+    if (error) {
+      showToast(error);
+      return;
+    }
+    if (fee) setSubjectFee(examLabel, trimmedCode, Number(fee) || 0);
+    showToast(`${trimmedName} (${trimmedCode}) added to ${examLabel}`);
+    setName('');
+    setCode('');
+    setFee('');
+  };
+
+  return (
+    <div className="filter-bar" style={{ marginBottom: 0 }}>
+      <input className="form-control" style={{ minWidth: 200 }} placeholder="Subject name" value={name} onChange={(e) => setName(e.target.value)} />
+      <input className="form-control" style={{ width: 120, fontFamily: 'monospace' }} placeholder="Code" value={code} onChange={(e) => setCode(e.target.value)} />
+      <select className="form-control" value={program} onChange={(e) => setProgram(e.target.value)}>
+        {programs.map((p) => (
+          <option key={p}>{p}</option>
+        ))}
+      </select>
+      <input type="number" className="form-control" style={{ width: 110 }} placeholder="Fee (₹)" min="0" step="50" value={fee} onChange={(e) => setFee(e.target.value)} />
+      <button className="btn btn-sm btn-primary" onClick={handleAdd}>
+        <i className="fas fa-plus" /> Add Subject
+      </button>
+    </div>
+  );
+}
 
 // Declares the fee structure for an exam — a fee head per subject (not one
 // flat fee for the whole exam) plus the registration window and late fine —
@@ -22,17 +74,26 @@ export default function FeeStructure() {
   const setWindow = useFeeStructureStore((s) => s.setWindow);
   const publish = useFeeStructureStore((s) => s.publish);
 
-  const subjects = getExamSubjects(currentExamLabel);
+  const subjects = useSubjectCatalogStore((s) => s.getSubjects(currentExamLabel));
   const byProgram = subjects.reduce((groups, s) => {
     const key = s.program || 'General';
     (groups[key] = groups[key] || []).push(s);
     return groups;
   }, {});
+  const programs = Object.keys(byProgram);
   const totalSubjects = subjects.length;
   const pricedSubjects = subjects.filter((s) => (structure.subjectFees[s.code] || 0) > 0).length;
 
   const handleWindowChange = (field, value) => {
     setWindow(currentExamLabel, { registrationStart: structure.registrationStart, registrationEnd: structure.registrationEnd, lateFine: structure.lateFine, [field]: value });
+  };
+
+  // Each fee input already writes to the store on every keystroke — there's
+  // no separate draft to commit. This button exists as a visible save
+  // affordance (so there's something concrete to click after editing fees),
+  // not because anything would otherwise be lost by navigating away.
+  const saveFees = () => {
+    showToast(`Fee structure saved — ${pricedSubjects} / ${totalSubjects} subjects priced`);
   };
 
   const publishStructure = () => {
@@ -110,6 +171,19 @@ export default function FeeStructure() {
         </div>
       </div>
 
+      {programs.length > 0 && (
+        <div className="card" style={{ marginBottom: 16 }}>
+          <div className="card-header">
+            <h3>
+              <i className="fas fa-plus-circle" /> Add Subject
+            </h3>
+          </div>
+          <div className="card-body">
+            <AddSubjectForm examLabel={currentExamLabel} programs={programs} />
+          </div>
+        </div>
+      )}
+
       {Object.entries(byProgram).map(([program, progSubjects]) => (
         <div className="card" style={{ marginBottom: 16 }} key={program}>
           <div className="card-header">
@@ -151,6 +225,13 @@ export default function FeeStructure() {
           </div>
         </div>
       ))}
+
+      <div className="flex-between">
+        <span />
+        <button className="btn btn-primary" onClick={saveFees}>
+          <i className="fas fa-save" /> Save Fees
+        </button>
+      </div>
     </div>
   );
 }

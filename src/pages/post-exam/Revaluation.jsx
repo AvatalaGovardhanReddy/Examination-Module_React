@@ -1,11 +1,109 @@
 import { useState } from 'react';
 import { data } from '../../data/seed.js';
-import { useAuthStore } from '../../store/useAuthStore.js';
+import { useAuthStore, CURRENT_STUDENT_ID } from '../../store/useAuthStore.js';
 import { useRevaluationStore, REVAL_EXTRA_STUDENTS, REVAL_EXTRA_SUBJECTS } from '../../store/useRevaluationStore.js';
+import { useStudentPortalStore } from '../../store/useStudentPortalStore.js';
+import { REVAL_STAGE_INFO } from '../../lib/revaluationStages.js';
 import { useModal } from '../../lib/ModalProvider.jsx';
 import { useToast } from '../../lib/ToastProvider.jsx';
 import { useTableSearch } from '../../lib/useTableSearch.js';
 import SearchInput from '../../components/shared/SearchInput.jsx';
+
+// Exam Branch's side of step one — an actual file picker read client-side
+// via FileReader (no backend/file storage needed), so whatever PDF is
+// chosen here is exactly what the student can view/download afterward.
+function UploadScannedCopyForm({ app, onSubmit }) {
+  const { closeModal } = useModal();
+  const { showToast } = useToast();
+  const [dataUrl, setDataUrl] = useState(null);
+  const [fileName, setFileName] = useState('');
+
+  const handleFile = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.type !== 'application/pdf') {
+      showToast('Please choose a PDF file');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setDataUrl(reader.result);
+      setFileName(file.name);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  return (
+    <>
+      <p className="text-muted" style={{ marginTop: 0 }}>
+        Upload the scanned answer sheet for <strong>{app.studentName}</strong>'s {app.subject}. This exact file becomes viewable/downloadable on their Apply Revaluation page.
+      </p>
+      <div className="form-group">
+        <label>Scanned Copy (PDF)</label>
+        <input type="file" accept="application/pdf" className="form-control" onChange={handleFile} />
+        {fileName && (
+          <p className="text-muted" style={{ fontSize: 12, marginTop: 6 }}>
+            <i className="fas fa-check-circle" style={{ color: 'var(--success)' }} /> {fileName} ready to upload
+          </p>
+        )}
+      </div>
+      <div className="modal-footer-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
+        <button className="btn" onClick={closeModal}>
+          Cancel
+        </button>
+        <button
+          className="btn btn-primary"
+          disabled={!dataUrl}
+          onClick={() => {
+            onSubmit({ name: fileName, dataUrl });
+            closeModal();
+          }}
+        >
+          <i className="fas fa-upload" /> Upload
+        </button>
+      </div>
+    </>
+  );
+}
+
+// Exam Branch's side of step two — re-check against the same scanned copy
+// they uploaded, then record the outcome (up or down).
+function RecheckMarksForm({ app, onSubmit }) {
+  const { closeModal } = useModal();
+  const [marks, setMarks] = useState(String(app.obtained));
+  return (
+    <>
+      {detailTable([
+        ['Student', app.studentName],
+        ['Subject', app.subject],
+        ['Original Marks', app.obtained],
+        ['Scanned Copy', app.scannedCopy ? (
+          <a key="l" href={app.scannedCopy.dataUrl} target="_blank" rel="noreferrer">
+            <i className="fas fa-file-pdf" /> {app.scannedCopy.name}
+          </a>
+        ) : 'Not available'],
+      ])}
+      <div className="form-group" style={{ marginTop: 16 }}>
+        <label>Revised Marks</label>
+        <input type="number" className="form-control" min="0" max="100" value={marks} onChange={(e) => setMarks(e.target.value)} />
+      </div>
+      <div className="modal-footer-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
+        <button className="btn" onClick={closeModal}>
+          Cancel
+        </button>
+        <button
+          className="btn btn-success"
+          onClick={() => {
+            onSubmit(Number(marks) || app.obtained);
+            closeModal();
+          }}
+        >
+          <i className="fas fa-check" /> Update Marks
+        </button>
+      </div>
+    </>
+  );
+}
 
 function detailTable(rows) {
   return (
@@ -203,6 +301,10 @@ export default function Revaluation() {
   const newApplication = useRevaluationStore((s) => s.newApplication);
   const trackApplication = useRevaluationStore((s) => s.trackApplication);
   const updateUniStatus = useRevaluationStore((s) => s.updateUniStatus);
+  const studentRevalApps = useStudentPortalStore((s) => s.revalApplications);
+  const uploadScannedCopy = useStudentPortalStore((s) => s.uploadScannedCopy);
+  const updateRevisedMarks = useStudentPortalStore((s) => s.updateRevisedMarks);
+  const studentName = data.students.find((s) => s.id === CURRENT_STUDENT_ID)?.name || 'Student';
 
   const revalOptions = Object.keys(revalExams).map((key) => (
     <option key={key} value={key}>
@@ -507,12 +609,117 @@ export default function Revaluation() {
     );
   };
 
+  // The real, functional revaluation queue — sourced from the student
+  // portal's own applications (useStudentPortalStore), not the generic
+  // multi-student demo table below. This is what actually connects to what
+  // a student sees on Apply Revaluation: uploading a scanned copy here
+  // makes it viewable there, and updating marks here shows up as Revised
+  // Marks there.
+  const openUploadScannedCopy = (app) => {
+    openModal(
+      `Upload Scanned Copy — ${app.subject}`,
+      <UploadScannedCopyForm
+        app={{ ...app, studentName }}
+        onSubmit={(file) => {
+          uploadScannedCopy(app.id, file);
+          showToast('Scanned copy uploaded for ' + studentName + "'s " + app.subject);
+        }}
+      />,
+      <></>,
+    );
+  };
+  const openRecheckMarks = (app) => {
+    openModal(
+      `Recheck & Update Marks — ${app.subject}`,
+      <RecheckMarksForm
+        app={{ ...app, studentName }}
+        onSubmit={(marks) => {
+          updateRevisedMarks(app.id, marks);
+          showToast(studentName + "'s " + app.subject + ' marks updated to ' + marks);
+        }}
+      />,
+      <></>,
+    );
+  };
+  const viewScannedCopy = (app) => {
+    if (app.scannedCopy) window.open(app.scannedCopy.dataUrl, '_blank');
+  };
+
+  const studentRevalCard = (
+    <div className="card" style={{ marginBottom: 16 }}>
+      <div className="card-header">
+        <h3>
+          <i className="fas fa-user-graduate" /> Student Revaluation Requests
+        </h3>
+      </div>
+      <div className="card-body">
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Student</th>
+                <th>Semester</th>
+                <th>Subject</th>
+                <th>Original Marks</th>
+                <th>Stage</th>
+                <th>Scanned Copy</th>
+                <th>Revised Marks</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {studentRevalApps.map((a) => {
+                const stageInfo = REVAL_STAGE_INFO[a.stage] || REVAL_STAGE_INFO.scan_requested;
+                return (
+                  <tr key={a.id}>
+                    <td>{studentName}</td>
+                    <td>{a.semester}</td>
+                    <td>{a.subject}</td>
+                    <td>{a.obtained}</td>
+                    <td>
+                      <span className={`badge ${stageInfo.badgeClass}`}>{stageInfo.label}</span>
+                    </td>
+                    <td>
+                      {a.scannedCopy ? (
+                        <button className="btn btn-sm" onClick={() => viewScannedCopy(a)}>
+                          <i className="fas fa-file-pdf" /> View
+                        </button>
+                      ) : (
+                        <span className="text-muted" style={{ fontSize: 12 }}>
+                          Not uploaded
+                        </span>
+                      )}
+                    </td>
+                    <td>{a.revised}</td>
+                    <td>
+                      {a.stage === 'scan_requested' && (
+                        <button className="btn btn-sm btn-primary" onClick={() => openUploadScannedCopy(a)}>
+                          <i className="fas fa-upload" /> Upload Scanned Copy
+                        </button>
+                      )}
+                      {a.stage === 'recheck_requested' && (
+                        <button className="btn btn-sm btn-primary" onClick={() => openRecheckMarks(a)}>
+                          <i className="fas fa-search-plus" /> Recheck &amp; Update Marks
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+
   return (
     <div className="page-content">
       <div className="alert alert-info">
         <i className="fas fa-info-circle" /> {modeAlert}
       </div>
       {phaseBar(false)}
+      {studentRevalCard}
       <div className="filter-bar">
         <select className="form-control" value={selectedRevalExam} onChange={(e) => changeRevalExam(e.target.value)}>
           {revalOptions}
