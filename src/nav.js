@@ -22,6 +22,8 @@ export const NAV_SECTIONS = [
       { id: 'hallticket', path: '/hallticket', label: 'Hall Ticket', roles: ['exam-branch', 'admin', 'student'] },
       { id: 'seating', path: '/seating', label: 'Seating Plan', roles: ['exam-branch', 'admin'] },
       { id: 'invigilator', path: '/invigilator', label: 'Invigilator Duty', roles: ['exam-branch', 'admin', 'invigilator'] },
+      { id: 'student-exam-registration', path: '/student-exam-registration', label: 'Exam Registration', roles: ['student'] },
+      { id: 'student-seating', path: '/student-seating', label: 'My Seating', roles: ['student'] },
     ],
   },
   {
@@ -59,8 +61,6 @@ export const NAV_SECTIONS = [
     label: 'Student',
     icon: 'fa-user-graduate',
     links: [
-      { id: 'student-exam-registration', path: '/student-exam-registration', label: 'Exam Registration', roles: ['student'] },
-      { id: 'student-seating', path: '/student-seating', label: 'My Seating', roles: ['student'] },
       { id: 'student-result', path: '/student-result', label: 'My Result', roles: ['student'] },
       { id: 'student-revaluation', path: '/student-revaluation', label: 'Apply Revaluation', roles: ['student'] },
     ],

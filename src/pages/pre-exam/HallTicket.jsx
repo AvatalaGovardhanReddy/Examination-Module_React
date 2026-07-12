@@ -30,6 +30,8 @@ export default function HallTicket() {
   const semFilter = useHallTicketStore((s) => s.semFilter);
   const setProgramFilter = useHallTicketStore((s) => s.setProgramFilter);
   const setSemFilter = useHallTicketStore((s) => s.setSemFilter);
+  const generatedByExam = useHallTicketStore((s) => s.generatedByExam);
+  const generateAll = useHallTicketStore((s) => s.generateAll);
   const getSlots = useTimetableStore((s) => s.getSlots);
 
   const regDeps = { eligibilityOverrides, feePayments, approvals, subjectSelections, confirmations };
@@ -56,6 +58,7 @@ export default function HallTicket() {
   const programChoices = getAllProgramShortNames();
   const semChoices = getAllSemesterCodes();
   const displayRoster = roster.filter((s) => (!programFilter || s.program === programFilter) && (!semFilter || s.sem === semFilter));
+  const generatedIds = new Set(generatedByExam[currentExamLabel] || []);
 
   // Computed against the full unfiltered roster, not displayRoster — seat
   // numbers group students by program+admission-year and assign serials
@@ -120,13 +123,22 @@ export default function HallTicket() {
           {!isAffiliated && (
             <button
               className="btn btn-primary btn-sm"
-              onClick={() =>
-                showActionModal('Generate All Hall Tickets', `Generate hall tickets for all ${roster.length} registered students of ${currentExamLabel}? This will create hall ticket numbers and PDFs.`, {
-                  icon: 'fa-magic',
-                  confirmLabel: 'Generate All',
-                  confirmIcon: 'fa-check',
-                })
-              }
+              onClick={() => {
+                const pending = roster.filter((s) => s.approval === 'Approved' && !s.confirmed && !generatedIds.has(s.id));
+                showActionModal(
+                  'Generate All Hall Tickets',
+                  `Generate hall tickets for all ${roster.filter((s) => s.approval === 'Approved').length} fee-approved students of ${currentExamLabel}? This creates hall ticket numbers and PDFs for the whole batch in one go.`,
+                  {
+                    icon: 'fa-magic',
+                    confirmLabel: 'Generate All',
+                    confirmIcon: 'fa-check',
+                    onConfirm: () => {
+                      generateAll(currentExamLabel, pending.map((s) => s.id));
+                      showToast(pending.length + ' hall ticket(s) generated');
+                    },
+                  },
+                );
+              }}
             >
               <i className="fas fa-magic" /> Generate All
             </button>
@@ -214,10 +226,12 @@ export default function HallTicket() {
                   const seatNo = r.kind === 'live' ? computeSeatNumbers(getRegistrationRoster(r.examLabel, regDeps), r.examLabel)[s.id] : seatNumbers[s.id];
                   // Staff can see every roster row regardless of approval,
                   // but a hall ticket can only actually be generated once
-                  // Registration has both Approved and Confirmed it —
-                  // students never hit this branch at all (myTickets is
-                  // pre-filtered already).
-                  const approved = r.kind !== 'roster' || (s.approval === 'Approved' && s.confirmed);
+                  // Registration has both Approved and Confirmed it — or
+                  // Exam Branch has bulk-generated it via "Generate All",
+                  // which stands in for the student's own confirm step for
+                  // a whole batch at once. Students never hit this branch
+                  // at all (myTickets is pre-filtered already).
+                  const approved = r.kind !== 'roster' || (s.approval === 'Approved' && (s.confirmed || generatedIds.has(s.id)));
                   return (
                     <tr key={`${examLabelForRow}-${s.id}`}>
                       <td>{s.id}</td>

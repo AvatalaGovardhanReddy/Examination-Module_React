@@ -4,6 +4,7 @@ import { useAuthStore, CURRENT_STUDENT_ID } from '../../store/useAuthStore.js';
 import { useRevaluationStore, REVAL_EXTRA_STUDENTS, REVAL_EXTRA_SUBJECTS } from '../../store/useRevaluationStore.js';
 import { useStudentPortalStore } from '../../store/useStudentPortalStore.js';
 import { REVAL_STAGE_INFO } from '../../lib/revaluationStages.js';
+import { openDataUrlInNewTab } from '../../lib/openDataUrl.js';
 import { useModal } from '../../lib/ModalProvider.jsx';
 import { useToast } from '../../lib/ToastProvider.jsx';
 import { useTableSearch } from '../../lib/useTableSearch.js';
@@ -78,7 +79,14 @@ function RecheckMarksForm({ app, onSubmit }) {
         ['Subject', app.subject],
         ['Original Marks', app.obtained],
         ['Scanned Copy', app.scannedCopy ? (
-          <a key="l" href={app.scannedCopy.dataUrl} target="_blank" rel="noreferrer">
+          <a
+            key="l"
+            href="#"
+            onClick={(e) => {
+              e.preventDefault();
+              openDataUrlInNewTab(app.scannedCopy.dataUrl);
+            }}
+          >
             <i className="fas fa-file-pdf" /> {app.scannedCopy.name}
           </a>
         ) : 'Not available'],
@@ -642,7 +650,7 @@ export default function Revaluation() {
     );
   };
   const viewScannedCopy = (app) => {
-    if (app.scannedCopy) window.open(app.scannedCopy.dataUrl, '_blank');
+    if (app.scannedCopy) openDataUrlInNewTab(app.scannedCopy.dataUrl);
   };
 
   const studentRevalCard = (

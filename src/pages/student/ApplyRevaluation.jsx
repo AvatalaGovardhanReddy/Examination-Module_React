@@ -3,6 +3,7 @@ import { useStudentPortalStore, SCAN_FEE, RECHECK_FEE } from '../../store/useStu
 import { studentSemData, LIVE_STUDENT_SEM_LABEL } from '../../data/studentHistory.js';
 import { getLiveSemIVResult } from '../../data/resultHelpers.js';
 import { REVAL_STAGE_INFO } from '../../lib/revaluationStages.js';
+import { openDataUrlInNewTab } from '../../lib/openDataUrl.js';
 import { CURRENT_STUDENT_ID } from '../../store/useAuthStore.js';
 import { useModal } from '../../lib/ModalProvider.jsx';
 import { useToast } from '../../lib/ToastProvider.jsx';
@@ -43,7 +44,7 @@ export default function ApplyRevaluation() {
 
   const viewScannedCopy = (app) => {
     if (!app.scannedCopy) return;
-    window.open(app.scannedCopy.dataUrl, '_blank');
+    openDataUrlInNewTab(app.scannedCopy.dataUrl);
   };
 
   const requestRecheckFor = (app) => {

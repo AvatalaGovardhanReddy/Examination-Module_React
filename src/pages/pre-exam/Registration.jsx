@@ -405,11 +405,11 @@ ${rows}
             <div className="table-wrap">
               <table>
                 <thead>
-                  <tr><th>Student</th><th>Subjects Registered</th><th>Fee Due</th><th>Fee Status</th><th>Confirmed</th><th>Approval</th><th></th></tr>
+                  <tr><th>Student</th><th>Subjects Registered</th><th>Fee Due</th><th>Fee Status</th><th>Approval</th><th></th></tr>
                 </thead>
                 <tbody>
                   {displayRoster.length === 0 && (
-                    <tr><td colSpan={7} className="text-center text-muted" style={{ padding: 20 }}>{subjectFilter ? 'No students registered for this subject.' : 'No eligible students to register for this exam.'}</td></tr>
+                    <tr><td colSpan={6} className="text-center text-muted" style={{ padding: 20 }}>{subjectFilter ? 'No students registered for this subject.' : 'No eligible students to register for this exam.'}</td></tr>
                   )}
                   {displayRoster.map((r) => (
                     <tr key={r.id}>
@@ -417,7 +417,6 @@ ${rows}
                       <td>{formatRegisteredSubjects(r)}{r.backlog ? ' (Backlog)' : ''}</td>
                       <td>₹{r.totalDue ?? 0}{r.lateFeeApplies ? ' *' : ''}</td>
                       <td><span className={`badge ${FEE_BADGE[r.feeStatus] || 'badge-warning'}`}>{r.feeStatus}</span></td>
-                      <td><span className={`badge ${r.confirmed ? 'badge-success' : 'badge-warning'}`}>{r.confirmed ? 'Confirmed' : '—'}</span></td>
                       <td><span className={`badge ${APPROVAL_BADGE[r.approval]}`}>{r.approval}</span></td>
                       <td>
                         <div className="flex gap-2">

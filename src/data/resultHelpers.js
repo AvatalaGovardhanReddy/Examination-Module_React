@@ -1,4 +1,6 @@
 import { data } from './seed.js';
+import { eligibilityExams } from './eligibilityExams.js';
+import { computeSeatNumbers } from '../lib/seatNumbers.js';
 
 // ============================================================
 // RESULT AGGREGATION — literal port of js/data.js's result-aggregation
@@ -121,17 +123,24 @@ export function computeRealSeatingAllocation(examLabel, subjectCode) {
   const exam = data.examResults[examLabel] || data.examResults['Sem IV Regular Apr 2026'];
   const subject = exam.subjects.find((s) => s.code === subjectCode) || exam.subjects[0];
   const takingStudents = exam.students.filter((s) => s.marks[subject.code] !== undefined);
+  // Real seat numbers ("COMP/25/001", not a bare per-room sequence like
+  // "S001") computed the same way Hall Ticket/Registration do — over the
+  // exam's full registered roster, not just this subject's takingStudents
+  // subset — so a student's seat number here always matches what their own
+  // hall ticket says for the same exam instead of a disconnected local count
+  // that (for the first-listed student) happened to collide with their own
+  // student id and look like a copy-paste bug.
+  const examRoster = (eligibilityExams[examLabel] || eligibilityExams['Sem IV Regular Apr 2026']).students;
+  const seatNumberByStudentId = computeSeatNumbers(examRoster, examLabel);
   const seatByStudentId = {};
   let cursor = 0;
-  let seatNum = 1;
   data.rooms.forEach((room) => {
     const remainingStudents = takingStudents.length - cursor;
     const allocated = Math.max(0, Math.min(room.capacity, remainingStudents));
     for (let i = 0; i < allocated; i++) {
       const student = takingStudents[cursor];
-      seatByStudentId[student.id] = { room: room.name, seatNo: `S${String(seatNum).padStart(3, '0')}` };
+      seatByStudentId[student.id] = { room: room.name, seatNo: seatNumberByStudentId[student.id] || `S${String(cursor + 1).padStart(3, '0')}` };
       cursor++;
-      seatNum++;
     }
   });
   return { subject, takingStudents, seatByStudentId };
