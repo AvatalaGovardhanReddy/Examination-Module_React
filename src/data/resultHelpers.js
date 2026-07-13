@@ -1,6 +1,8 @@
 import { data } from './seed.js';
 import { eligibilityExams } from './eligibilityExams.js';
 import { computeSeatNumbers } from '../lib/seatNumbers.js';
+import { useSeatingStore, seatingKey } from '../store/useSeatingStore.js';
+import { useTimetableStore } from '../store/useTimetableStore.js';
 
 // ============================================================
 // RESULT AGGREGATION — literal port of js/data.js's result-aggregation
@@ -143,6 +145,21 @@ export function computeRealSeatingAllocation(examLabel, subjectCode) {
       cursor++;
     }
   });
+  // Exam Branch's own Seating Plan page (useSeatingStore) is the real,
+  // manually-editable room assignment for this subject's slot — if it's
+  // been touched (auto-allocated or manually moved), use its room here
+  // instead of the capacity-order placeholder above, so a change made there
+  // actually shows up on the student's own "My Seating" page rather than
+  // two permanently disconnected copies of "where do I sit."
+  const slots = useTimetableStore.getState().getSlots(examLabel);
+  const slotIndex = slots.findIndex((s) => s.code === subjectCode);
+  const realAssignMap = slotIndex >= 0 ? useSeatingStore.getState().assignments[seatingKey(examLabel, slotIndex)] : null;
+  if (realAssignMap) {
+    takingStudents.forEach((student) => {
+      const room = realAssignMap[student.id];
+      if (room) seatByStudentId[student.id] = { ...(seatByStudentId[student.id] || { seatNo: seatNumberByStudentId[student.id] }), room };
+    });
+  }
   return { subject, takingStudents, seatByStudentId };
 }
 

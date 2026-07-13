@@ -8,15 +8,23 @@ export function findFaculty(facultyId) {
 
 // Seeds a slot's default duty roster: every room gets one faculty member via
 // a deterministic round-robin offset by slot index (so different slots get
-// different default assignments), except the second-to-last room (seeded
-// Pending) and the last room (seeded fully unassigned).
+// different default assignments), except the last two rooms — both seeded
+// fully unassigned, so there's always more than one open room to demo
+// Assign Invigilator against instead of just one. The round-robin pool is
+// capped at the original 12 faculty (not data.faculty.length) so F13-F16
+// are never auto-seeded into any room/slot — they stay free across every
+// session, giving Assign Invigilator a reliable set of non-greyed-out
+// checkboxes for a live "assign someone" demo instead of everyone already
+// being double-booked by the round-robin.
+const AUTO_SEED_FACULTY_COUNT = 12;
+const UNASSIGNED_ROOM_COUNT = 2;
+
 function seedAssignments(slotIndex) {
-  const unassignedRoomIdx = data.rooms.length - 1;
-  const pendingRoomIdx = data.rooms.length - 2;
+  const totalRooms = data.rooms.length;
   return data.rooms.map((r, i) => {
-    if (i === unassignedRoomIdx) return { room: r.name, facultyIds: [], status: 'Not Assigned' };
-    const faculty = data.faculty[(i + slotIndex) % data.faculty.length];
-    return { room: r.name, facultyIds: [faculty.id], status: i === pendingRoomIdx ? 'Pending' : 'Confirmed' };
+    if (i >= totalRooms - UNASSIGNED_ROOM_COUNT) return { room: r.name, facultyIds: [], status: 'Not Assigned' };
+    const faculty = data.faculty[(i + slotIndex) % AUTO_SEED_FACULTY_COUNT];
+    return { room: r.name, facultyIds: [faculty.id], status: 'Confirmed' };
   });
 }
 

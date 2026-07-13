@@ -73,6 +73,16 @@ export const data = {
     { id: 'F10', name: 'Dr. Ritu Bhatnagar', dept: 'Computer' },
     { id: 'F11', name: 'Prof. Sameer Joshi', dept: 'Computer' },
     { id: 'F12', name: 'Dr. Lakshmi Narayan', dept: 'Computer' },
+    // Never auto-seeded into any room/slot (see useInvigilatorStore.js's
+    // seedAssignments — its round-robin is capped at the first 12) so these
+    // four always show up free to check in the Assign Invigilator modal,
+    // regardless of which slot/date is selected — a reliable "assign
+    // someone live" demo path instead of hunting for whichever faculty
+    // happens not to be double-booked that session.
+    { id: 'F13', name: 'Dr. Rohan Kapadia', dept: 'Computer' },
+    { id: 'F14', name: 'Prof. Ananya Iyer', dept: 'Computer' },
+    { id: 'F15', name: 'Dr. Suresh Bhatt', dept: 'Computer' },
+    { id: 'F16', name: 'Prof. Meghna Rao', dept: 'Computer' },
   ],
   // Mutable lists in the old app — "create" actions pushed into these
   // directly. In React these are the INITIAL state for useMalpracticeStore /

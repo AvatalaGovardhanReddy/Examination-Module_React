@@ -31,15 +31,15 @@ export default function ExamCreation() {
   const [examType, setExamType] = useState(examCreationCatalog.examTypes[0]);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [semester, setSemester] = useState('Semester IV');
 
-  // Program and Semester are no longer picked here — this app only ever has
-  // real seeded data (students, subjects, results) for B.E. Computer
-  // Engineering / Semester IV, so every exam created here is for that
-  // program+semester. Program/Sem still show up read-only in Recent Exams
-  // and the exam detail modals below (existing exams like Sem VI/Sem II
-  // Supplementary already have other values from before this change).
+  // Program is still fixed here — this app only ever has real seeded data
+  // (students, subjects, results) for B.E. Computer Engineering, so every
+  // exam created here is for that program. Semester is a real selection
+  // (see above) since an exam's semester is meaningful metadata every
+  // downstream page can read off the created exam record, not something to
+  // silently assume.
   const programName = examCreationCatalog.programs[0].name;
-  const semester = 'Semester IV';
   const program = useMemo(() => examCreationCatalog.programs.find((p) => p.name === programName) || examCreationCatalog.programs[0], [programName]);
 
   const { query, setQuery, filtered: filteredExams } = useTableSearch(recentExams, (e) => `${e.label} ${e.program} ${e.programCode} ${e.sem} ${e.type} ${e.status}`);
@@ -63,7 +63,7 @@ export default function ExamCreation() {
         <i className="fas fa-check-circle" style={{ fontSize: 48, color: '#059669' }} />
         <h3 style={{ marginTop: 12 }}>Exam Created Successfully</h3>
         <p className="text-muted">
-          {label} has been created for {programName} [{program.code}], under {m.label} mode, scheduled from {startDisplay} to {endDisplay}, and is ready for activation. Declare and publish its fee structure from the Fee Structure page.
+          {label} has been created for {programName} [{program.code}], {semester}, under {m.label} mode, scheduled from {startDisplay} to {endDisplay}, and is ready for activation. Declare and publish its fee structure from the Fee Structure page.
         </p>
       </div>,
       <button
@@ -153,7 +153,9 @@ export default function ExamCreation() {
         </div>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <tbody>
-            <tr><td style={{ fontWeight: 600, padding: '6px 0', width: 140 }}>Exam Type</td><td>{e.type}</td></tr>
+            <tr><td style={{ fontWeight: 600, padding: '6px 0', width: 140 }}>Program</td><td>{e.program} [{e.programCode}]</td></tr>
+            <tr><td style={{ fontWeight: 600, padding: '6px 0' }}>Semester</td><td>{e.sem}</td></tr>
+            <tr><td style={{ fontWeight: 600, padding: '6px 0' }}>Exam Type</td><td>{e.type}</td></tr>
             <tr><td style={{ fontWeight: 600, padding: '6px 0' }}>Control Mode</td><td>{m.label} — {m.desc}</td></tr>
             <tr><td style={{ fontWeight: 600, padding: '6px 0' }}>Exam Dates</td><td>{e.startDate} – {e.endDate}</td></tr>
             <tr><td style={{ fontWeight: 600, padding: '6px 0' }}>Status</td><td>{e.status}</td></tr>
@@ -183,7 +185,7 @@ export default function ExamCreation() {
           </button>
         </div>
         <div className="card-body">
-          <div className="form-row">
+          <div className="form-row-3">
             <div className="form-group">
               <label>Academic Year</label>
               <select className="form-control" value={year} onChange={(e) => setYear(e.target.value)}>
@@ -197,6 +199,14 @@ export default function ExamCreation() {
               <select className="form-control" value={examType} onChange={(e) => setExamType(e.target.value)}>
                 {examCreationCatalog.examTypes.map((t) => (
                   <option key={t}>{t}</option>
+                ))}
+              </select>
+            </div>
+            <div className="form-group">
+              <label>Semester</label>
+              <select className="form-control" value={semester} onChange={(e) => setSemester(e.target.value)}>
+                {examCreationCatalog.semesters.map((s) => (
+                  <option key={s}>{s}</option>
                 ))}
               </select>
             </div>
@@ -243,7 +253,7 @@ export default function ExamCreation() {
           <div className="table-wrap">
             <table>
               <thead>
-                <tr><th>Exam</th><th>Type</th><th>Mode</th><th>Start Date</th><th>End Date</th><th>Status</th><th></th></tr>
+                <tr><th>Exam</th><th>Sem</th><th>Type</th><th>Mode</th><th>Start Date</th><th>End Date</th><th>Status</th><th></th></tr>
               </thead>
               <tbody>
                 {filteredExams.map((e) => {
@@ -252,6 +262,7 @@ export default function ExamCreation() {
                   return (
                     <tr key={e.label}>
                       <td>{e.label}</td>
+                      <td>{e.sem}</td>
                       <td>{e.type}</td>
                       <td><span className={`badge ${modeBadgeClass}`}>{m.label}</span></td>
                       <td>{e.startDate}</td>

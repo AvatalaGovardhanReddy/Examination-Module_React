@@ -19,11 +19,11 @@ export const NAV_SECTIONS = [
       { id: 'fee-structure', path: '/fee-structure', label: 'Fee Structure', roles: ['exam-branch', 'admin'] },
       { id: 'registration', path: '/registration', label: 'Registration', roles: ['exam-branch', 'admin'] },
       { id: 'timetable', path: '/timetable', label: 'Timetable', roles: ['exam-branch', 'admin'] },
+      { id: 'student-exam-registration', path: '/student-exam-registration', label: 'Exam Registration', roles: ['student'] },
+      { id: 'student-seating', path: '/student-seating', label: 'My Seating', roles: ['student'] },
       { id: 'hallticket', path: '/hallticket', label: 'Hall Ticket', roles: ['exam-branch', 'admin', 'student'] },
       { id: 'seating', path: '/seating', label: 'Seating Plan', roles: ['exam-branch', 'admin'] },
       { id: 'invigilator', path: '/invigilator', label: 'Invigilator Duty', roles: ['exam-branch', 'admin', 'invigilator'] },
-      { id: 'student-exam-registration', path: '/student-exam-registration', label: 'Exam Registration', roles: ['student'] },
-      { id: 'student-seating', path: '/student-seating', label: 'My Seating', roles: ['student'] },
     ],
   },
   {
@@ -57,9 +57,16 @@ export const NAV_SECTIONS = [
     ],
   },
   {
+    // Kept id: 'student' (internal only, never shown) so nothing else that
+    // references it by id breaks — only the visible label/icon changed.
+    // Renders after Pre-Exam/In-Exam/Post-Exam naturally (last in this
+    // array), same as Exam Branch's own Post-Exam section, since My
+    // Result/Apply Revaluation genuinely are post-exam activities — Exam
+    // Registration/My Seating moved into Pre-Exam above since that's what
+    // they actually are.
     id: 'student',
-    label: 'Student',
-    icon: 'fa-user-graduate',
+    label: 'Post Exam',
+    icon: 'fa-check-double',
     links: [
       { id: 'student-result', path: '/student-result', label: 'My Result', roles: ['student'] },
       { id: 'student-revaluation', path: '/student-revaluation', label: 'Apply Revaluation', roles: ['student'] },

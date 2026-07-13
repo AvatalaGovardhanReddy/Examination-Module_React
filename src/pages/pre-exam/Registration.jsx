@@ -357,17 +357,23 @@ ${rows}
             <option key={key} value={key}>{key}</option>
           ))}
         </select>
-        <select className="form-control" value={subjectFilter} onChange={(e) => setSubjectFilter(e.target.value)}>
-          <option value="">All Subjects</option>
-          {subjectOptions.map((o) => (
-            <option key={o.name} value={o.name}>
-              {o.name}{o.code ? ` (${o.code})` : ''}
-            </option>
-          ))}
-        </select>
-        <span className="chip"><i className="fas fa-users" /> {roster.length} Registered</span>
-        <span className="chip"><i className="fas fa-check-circle" style={{ color: '#059669' }} /> {approvedCount} Approved</span>
-        <span className="chip"><i className="fas fa-clipboard-check" /> {confirmedCount} Confirmed</span>
+        {!showExamForm && (
+          <select className="form-control" value={subjectFilter} onChange={(e) => setSubjectFilter(e.target.value)}>
+            <option value="">All Subjects</option>
+            {subjectOptions.map((o) => (
+              <option key={o.name} value={o.name}>
+                {o.name}{o.code ? ` (${o.code})` : ''}
+              </option>
+            ))}
+          </select>
+        )}
+        {!showExamForm && (
+          <>
+            <span className="chip"><i className="fas fa-users" /> {roster.length} Registered</span>
+            <span className="chip"><i className="fas fa-check-circle" style={{ color: '#059669' }} /> {approvedCount} Approved</span>
+            <span className="chip"><i className="fas fa-clipboard-check" /> {confirmedCount} Confirmed</span>
+          </>
+        )}
         <button className="btn btn-sm" onClick={() => navigate('/fee-structure')}>
           <i className="fas fa-rupee-sign" /> Fee Structure {feeStructure.published ? '' : '(Not Published)'}
         </button>
