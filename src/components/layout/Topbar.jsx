@@ -1,6 +1,6 @@
 import { useLocation } from 'react-router-dom';
 import { PAGE_TITLES, getLinkByPath } from '../../nav.js';
-import { MODE_INFO, useAuthStore } from '../../store/useAuthStore.js';
+import { useAuthStore } from '../../store/useAuthStore.js';
 
 function initialsFor(label) {
   return label
@@ -17,12 +17,10 @@ function initialsFor(label) {
 export default function Topbar() {
   const location = useLocation();
   const loggedInUser = useAuthStore((s) => s.loggedInUser);
-  const currentMode = useAuthStore((s) => s.currentMode);
 
   const link = getLinkByPath(location.pathname);
   const pageId = link?.id || 'dashboard';
   const title = PAGE_TITLES[pageId] || 'Dashboard';
-  const mode = MODE_INFO[currentMode];
   const initials = loggedInUser ? initialsFor(loggedInUser.label) : '';
 
   return (
@@ -32,22 +30,20 @@ export default function Topbar() {
         <div className="breadcrumb">Examination / <span>{title}</span></div>
       </div>
       <div className="topbar-right">
-        <span className="mode-badge">
-          <i className={`fas ${mode.icon}`} /> {mode.label} Mode
-        </span>
         <div className="user">
           <div
             style={{
-              width: 28,
-              height: 28,
+              width: 30,
+              height: 30,
               borderRadius: '50%',
-              background: 'linear-gradient(135deg,var(--primary),#7c3aed)',
+              background: 'var(--gradient-brand)',
+              boxShadow: 'var(--shadow-glow)',
               color: '#fff',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               fontSize: 11,
-              fontWeight: 600,
+              fontWeight: 700,
             }}
           >
             {initials}

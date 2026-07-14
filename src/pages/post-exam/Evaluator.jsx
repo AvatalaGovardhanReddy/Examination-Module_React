@@ -1,33 +1,61 @@
 import { useNavigate } from 'react-router-dom';
 import { data } from '../../data/seed.js';
-import { useAuthStore } from '../../store/useAuthStore.js';
 import { useBundleStore } from '../../store/useBundleStore.js';
 import { useModal } from '../../lib/ModalProvider.jsx';
 import { useToast } from '../../lib/ToastProvider.jsx';
 import { useTableSearch } from '../../lib/useTableSearch.js';
 import SearchInput from '../../components/shared/SearchInput.jsx';
-import AffiliatedNotApplicable from '../../components/shared/AffiliatedNotApplicable.jsx';
 import { AssignEvaluatorForm, viewBundleModal, bundleSeatRange } from './bundleShared.jsx';
 
 export default function Evaluator() {
   const { openModal, closeModal } = useModal();
   const { showToast } = useToast();
   const navigate = useNavigate();
-  const currentMode = useAuthStore((s) => s.currentMode);
   const bundles = useBundleStore((s) => s.bundles);
   const evaluatorSelectedSubjectCode = useBundleStore((s) => s.evaluatorSelectedSubjectCode);
   const changeEvaluatorSubject = useBundleStore((s) => s.changeEvaluatorSubject);
 
-  if (currentMode === 'affiliated') {
-    return <AffiliatedNotApplicable icon="fa-chalkboard-teacher" title="Evaluator Assignment Not Required" message="External evaluation is carried out by the university under Affiliated mode." />;
-  }
-  const modeAlert = currentMode === 'hybrid' ? 'Hybrid mode: Assign college evaluators for internal/practical bundles only.' : 'Assign answer sheet bundles to evaluators. Track assignment status.';
-
   const bundlesInScope = evaluatorSelectedSubjectCode === 'all' ? bundles : bundles.filter((b) => b.subjectCode === evaluatorSelectedSubjectCode);
   const unassignedCount = bundlesInScope.filter((b) => b.status === 'Unassigned').length;
   const assignedBundles = bundlesInScope.filter((b) => b.evaluator !== '—');
+  const assignedCount = bundlesInScope.filter((b) => b.status === 'Assigned').length;
+  const completedCount = bundlesInScope.filter((b) => b.status === 'Completed').length;
+  const totalSheets = bundlesInScope.reduce((sum, b) => sum + (b.sheets || 0), 0);
   const subjectLabel = evaluatorSelectedSubjectCode === 'all' ? 'this filter' : (data.subjects.find((s) => s.code === evaluatorSelectedSubjectCode) || {}).name;
   const noBundlesTip = `No unassigned bundles for ${subjectLabel} — create one on Bundle Creation first`;
+
+  const summaryCards = [
+    {
+      label: 'Total Bundles',
+      value: bundlesInScope.length,
+      sub: 'All bundles in the selected scope',
+      icon: 'fa-layer-group',
+    },
+    {
+      label: 'Bundles Assigned',
+      value: assignedCount,
+      sub: 'Currently with an evaluator',
+      icon: 'fa-user-check',
+    },
+    {
+      label: 'Pending Assignment',
+      value: unassignedCount,
+      sub: 'Still waiting for assignment',
+      icon: 'fa-user-clock',
+    },
+    {
+      label: 'Completed',
+      value: completedCount,
+      sub: 'Submitted and ready for scrutiny',
+      icon: 'fa-check-circle',
+    },
+    {
+      label: 'Total Sheets',
+      value: totalSheets,
+      sub: 'Bundle sheet count in scope',
+      icon: 'fa-file-lines',
+    },
+  ];
 
   const { query, setQuery, filtered: displayBundles } = useTableSearch(assignedBundles, (b) => `${b.evaluator} ${b.id} ${b.subject} ${b.status}`);
 
@@ -42,8 +70,20 @@ export default function Evaluator() {
   return (
     <div className="page-content">
       <div className="alert alert-info">
-        <i className="fas fa-info-circle" /> {modeAlert}
+        <i className="fas fa-info-circle" /> Assign answer sheet bundles to evaluators. Track assignment status.
         {unassignedCount ? ` ${unassignedCount} bundle(s) still unassigned.` : ''}
+      </div>
+      <div className="stats-grid" style={{ marginBottom: 16 }}>
+        {summaryCards.map((card) => (
+          <div key={card.label} className="stat-card">
+            <div className="icon">
+              <i className={`fas ${card.icon}`} />
+            </div>
+            <div className="label">{card.label}</div>
+            <div className="value">{card.value}</div>
+            <div className="sub">{card.sub}</div>
+          </div>
+        ))}
       </div>
       <div className="filter-bar">
         <select className="form-control" value={evaluatorSelectedSubjectCode} onChange={(e) => changeEvaluatorSubject(e.target.value)}>

@@ -4,7 +4,6 @@ import { useScrutinyStore } from '../../store/useScrutinyStore.js';
 import { useBundleStore } from '../../store/useBundleStore.js';
 import { useModal } from '../../lib/ModalProvider.jsx';
 import { useToast } from '../../lib/ToastProvider.jsx';
-import AffiliatedNotApplicable from '../../components/shared/AffiliatedNotApplicable.jsx';
 import { bundleRosterRows } from './bundleShared.jsx';
 import { RaiseComplaintForm, marksEntriesTable, issuesTable } from './scrutinyShared.jsx';
 
@@ -17,7 +16,6 @@ export default function ScrutinyBundleReview() {
   const navigate = useNavigate();
   const { openModal } = useModal();
   const { showToast } = useToast();
-  const currentMode = useAuthStore((s) => s.currentMode);
   const role = useAuthStore((s) => s.loggedInUser?.role);
   // Raising a complaint is the Scrutinizer's own action — Exam Branch (and
   // Admin, who can do anything a Scrutinizer can) come to this same page to
@@ -29,10 +27,6 @@ export default function ScrutinyBundleReview() {
   const returnScrutinyBundle = useScrutinyStore((s) => s.returnScrutinyBundle);
   const approveScrutinyBundle = useScrutinyStore((s) => s.approveScrutinyBundle);
   const marksEntriesByBundle = useBundleStore((s) => s.marksEntries);
-
-  if (currentMode === 'affiliated') {
-    return <AffiliatedNotApplicable icon="fa-search" title="Scrutiny Not Required" message="University-evaluated marks are verified during result import mapping, not through college scrutiny." />;
-  }
 
   const exam = scrutinyExams[selectedScrutinyExam];
   const bundle = exam.bundles.find((b) => b.id === bundleId);

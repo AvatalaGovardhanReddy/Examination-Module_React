@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { data } from '../../data/seed.js';
 import { useAuthStore } from '../../store/useAuthStore.js';
 import { useEligibilityStore } from '../../store/useEligibilityStore.js';
@@ -7,44 +7,62 @@ import { useTimetableStore } from '../../store/useTimetableStore.js';
 import { useSeatingStore } from '../../store/useSeatingStore.js';
 import { useModal } from '../../lib/ModalProvider.jsx';
 import { useToast } from '../../lib/ToastProvider.jsx';
-import SearchInput from '../../components/shared/SearchInput.jsx';
-import { useTableSearch } from '../../lib/useTableSearch.js';
 
-const STATUS_CLASS = { Full: 'badge-success', Partial: 'badge-warning', Unused: 'badge-neutral' };
+const SEATMAP_COLS = 10;
+
+function seatLabel(seatPos) {
+  const row = Math.floor((seatPos - 1) / SEATMAP_COLS);
+  const col = ((seatPos - 1) % SEATMAP_COLS) + 1;
+  return `${String.fromCharCode(65 + row)}${col}`;
+}
 
 function initials(name) {
   return name.trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
 }
 
-function seatingAssignToast(roomName, result) {
-  if (result.busyWith) return `${roomName} is already in use by ${result.busyWith} at this date/time — choose a different room.`;
-  if (result.skipped) return `${roomName} only had space for ${result.placed} — ${result.skipped} student(s) could not be seated (room full)`;
-  return `${result.placed} student(s) seated in ${roomName}`;
-}
-
-function SeatCard({ s, checkbox, removeBtn, selected, onDragStart, onToggleSelect, onRemove }) {
+// Opens inside the "Assign Seat" modal when an empty tile is clicked with no
+// student armed — a searchable pick-list of everyone still unassigned for
+// this session.
+function SeatPickerForm({ candidates, onPick }) {
+  const [query, setQuery] = useState('');
+  const filtered = candidates.filter((s) => `${s.name} ${s.id}`.toLowerCase().includes(query.toLowerCase()));
   return (
-    <div className={`seat-card${selected ? ' selected' : ''}`} draggable onDragStart={() => onDragStart(s.id)}>
-      <i className="fas fa-grip-vertical seat-drag-handle" />
-      {checkbox && (
-        <input
-          type="checkbox"
-          checked={selected}
-          onClick={(e) => e.stopPropagation()}
-          onChange={() => onToggleSelect(s.id)}
-        />
-      )}
-      <div className="seat-avatar">{initials(s.name)}</div>
-      <div className="seat-info">
-        <div className="seat-name">{s.name}</div>
-        <div className="seat-meta">{s.id} · {s.seatNo}</div>
+    <>
+      <input className="form-control" placeholder="Search student name or ID..." value={query} onChange={(e) => setQuery(e.target.value)} style={{ marginBottom: 12 }} autoFocus />
+      <div className="table-wrap" style={{ maxHeight: 320, overflowY: 'auto' }}>
+        <table>
+          <thead>
+            <tr>
+              <th>Student</th>
+              <th>Program</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {filtered.length === 0 && (
+              <tr>
+                <td colSpan={3} className="text-center text-muted" style={{ padding: 16 }}>
+                  No unassigned students match.
+                </td>
+              </tr>
+            )}
+            {filtered.map((s) => (
+              <tr key={s.id}>
+                <td>
+                  {s.name} ({s.id})
+                </td>
+                <td>{s.program}</td>
+                <td>
+                  <button className="btn btn-sm btn-primary" onClick={() => onPick(s)}>
+                    Assign
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
-      {removeBtn && (
-        <button className="seat-remove" title="Unassign" onClick={() => onRemove(s.id)}>
-          <i className="fas fa-times" />
-        </button>
-      )}
-    </div>
+    </>
   );
 }
 
@@ -63,27 +81,26 @@ export default function SeatingPlan() {
   const slots = useTimetableStore((s) => s.slotsByExam['Sem IV Regular Apr 2026']) || [];
 
   const selectedSlotIndex = useSeatingStore((s) => s.selectedSlotIndex);
-  const manualMode = useSeatingStore((s) => s.manualMode);
-  const selectedIds = useSeatingStore((s) => s.selectedIds);
   // Subscribed to directly (even though not read here) so this component
   // re-renders once the layout effect below seeds a slot's assignment map —
   // computeSeatingAllocation/ensureSeatingAssignment are stable action
   // references, so without this Zustand wouldn't know assignments changed.
   useSeatingStore((s) => s.assignments);
   const changeSlot = useSeatingStore((s) => s.changeSlot);
-  const toggleManualMode = useSeatingStore((s) => s.toggleManualMode);
-  const toggleSelect = useSeatingStore((s) => s.toggleSelect);
-  const toggleSelectAll = useSeatingStore((s) => s.toggleSelectAll);
-  const clearSelection = useSeatingStore((s) => s.clearSelection);
   const computeSeatingAllocation = useSeatingStore((s) => s.computeSeatingAllocation);
   const ensureSeatingAssignment = useSeatingStore((s) => s.ensureSeatingAssignment);
   const assignStudentsToRoom = useSeatingStore((s) => s.assignStudentsToRoom);
+  const assignStudentToSeat = useSeatingStore((s) => s.assignStudentToSeat);
   const unassignSeat = useSeatingStore((s) => s.unassignSeat);
   const runAutoAllocate = useSeatingStore((s) => s.runAutoAllocate);
+  const autoAllocateRemaining = useSeatingStore((s) => s.autoAllocateRemaining);
 
   const idx = Math.min(selectedSlotIndex, slots.length - 1);
   const slot = slots[idx];
-  const dragIdsRef = useRef([]);
+
+  const [activeRoomName, setActiveRoomName] = useState(data.rooms[0]?.name || '');
+  const [seatCountDraft, setSeatCountDraft] = useState(null); // null => defaults to room capacity
+  const [armedStudentId, setArmedStudentId] = useState(null);
 
   // Seeds this slot's room assignment (auto-allocating by capacity order) the
   // first time it's opened — done here, not during the render-time read, so
@@ -104,64 +121,82 @@ export default function SeatingPlan() {
   }
 
   const alloc = computeSeatingAllocation(slot, idx, currentExamLabel, slots, regDeps);
+  const activeRoom = data.rooms.find((r) => r.name === activeRoomName) || data.rooms[0];
+  const activeRow = alloc.rows.find((r) => r.room === activeRoom.name);
+  const maxOccupiedPos = activeRow.occupants.reduce((max, o) => Math.max(max, o.roomSeatNo), 0);
+  const usableSeats = Math.min(Math.max(seatCountDraft || activeRoom.capacity, maxOccupiedPos, 1), activeRoom.capacity);
+  const armedStudent = armedStudentId ? alloc.unassigned.find((s) => s.id === armedStudentId) : null;
 
-  const overflowAlert =
-    alloc.unassigned.length > 0 ? (
-      <div className="alert alert-warning">
-        <i className="fas fa-exclamation-triangle" /> {alloc.unassigned.length} student(s) are currently unassigned. {manualMode ? 'Drag them onto a room below, or check them and use Move Selected.' : 'Switch to Manual Assignment to seat them, or use Auto Allocate.'}
-      </div>
-    ) : null;
-
-  const handleDragStart = (id) => {
-    dragIdsRef.current = selectedIds.has(id) ? [...selectedIds] : [id];
+  const changeRoom = (roomName) => {
+    setActiveRoomName(roomName);
+    setSeatCountDraft(null);
   };
 
-  const handleDrop = (roomName) => {
-    if (!dragIdsRef.current.length) return;
-    const result = assignStudentsToRoom(slot, idx, currentExamLabel, slots, dragIdsRef.current, roomName, regDeps);
-    dragIdsRef.current = [];
-    clearSelection();
-    showToast(seatingAssignToast(roomName, result));
-  };
-
-  const handleUnassignDrop = () => {
-    if (!dragIdsRef.current.length) return;
-    dragIdsRef.current.forEach((id) => unassignSeat(slot, idx, currentExamLabel, slots, id, regDeps));
-    const count = dragIdsRef.current.length;
-    dragIdsRef.current = [];
-    clearSelection();
-    showToast(`${count} student(s) moved back to Unassigned`);
-  };
-
-  const bulkAssignSelectedToRoom = (roomName) => {
-    if (!roomName || selectedIds.size === 0) return;
-    const result = assignStudentsToRoom(slot, idx, currentExamLabel, slots, [...selectedIds], roomName, regDeps);
-    clearSelection();
-    showToast(seatingAssignToast(roomName, result));
-  };
-
-  const removeSeatAssignment = (studentId) => {
-    unassignSeat(slot, idx, currentExamLabel, slots, studentId, regDeps);
-    showToast('Student moved back to Unassigned');
-  };
-
-  const viewSeatingRoomOccupants = (roomName) => {
-    const row = alloc.rows.find((r) => r.room === roomName);
-    const occupants = row ? row.occupants : [];
+  const openSeatPickerModal = (seatPos) => {
     openModal(
-      `${roomName} — Occupants`,
-      <div className="table-wrap">
-        <table>
-          <thead><tr><th>Seat No.</th><th>Student ID</th><th>Name</th><th>Program</th></tr></thead>
-          <tbody>
-            {occupants.length === 0 && <tr><td colSpan={4} className="text-center text-muted" style={{ padding: 16 }}>No students seated here yet.</td></tr>}
-            {occupants.map((o) => (
-              <tr key={o.id}><td>{o.seatNo}</td><td>{o.id}</td><td>{o.name}</td><td>{o.program}</td></tr>
-            ))}
-          </tbody>
-        </table>
-      </div>,
-      <button className="btn" onClick={closeModal}>Close</button>,
+      `Assign Seat ${seatLabel(seatPos)} — ${activeRoom.name}`,
+      <SeatPickerForm
+        candidates={alloc.unassigned}
+        onPick={(student) => {
+          closeModal();
+          const result = assignStudentToSeat(slot, idx, currentExamLabel, slots, student.id, activeRoom.name, seatPos, regDeps);
+          showToast(result.ok ? `${student.name} seated at ${activeRoom.name} · ${seatLabel(seatPos)}` : 'That seat was just taken — pick another.');
+        }}
+      />,
+      <button className="btn" onClick={closeModal}>
+        Cancel
+      </button>,
+    );
+  };
+
+  const handleSeatEmptyClick = (seatPos) => {
+    if (armedStudent) {
+      const result = assignStudentToSeat(slot, idx, currentExamLabel, slots, armedStudent.id, activeRoom.name, seatPos, regDeps);
+      showToast(result.ok ? `${armedStudent.name} seated at ${activeRoom.name} · ${seatLabel(seatPos)}` : result.busyWith ? `${activeRoom.name} is already in use by ${result.busyWith}` : 'That seat was just taken — pick another.');
+      if (result.ok) setArmedStudentId(null);
+      return;
+    }
+    openSeatPickerModal(seatPos);
+  };
+
+  const handleSeatOccupiedClick = (occupant) => {
+    openModal(
+      `${occupant.name} (${occupant.id})`,
+      <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+        <tbody>
+          <tr>
+            <td style={{ fontWeight: 600, padding: '6px 0', width: 140 }}>Room</td>
+            <td>{activeRoom.name}</td>
+          </tr>
+          <tr>
+            <td style={{ fontWeight: 600, padding: '6px 0' }}>Seat</td>
+            <td>{seatLabel(occupant.roomSeatNo)}</td>
+          </tr>
+          <tr>
+            <td style={{ fontWeight: 600, padding: '6px 0' }}>Program</td>
+            <td>{occupant.program}</td>
+          </tr>
+          <tr>
+            <td style={{ fontWeight: 600, padding: '6px 0' }}>Hall Ticket Seat No.</td>
+            <td>{occupant.seatNo}</td>
+          </tr>
+        </tbody>
+      </table>,
+      <>
+        <button className="btn" onClick={closeModal}>
+          Close
+        </button>
+        <button
+          className="btn btn-danger"
+          onClick={() => {
+            closeModal();
+            unassignSeat(slot, idx, currentExamLabel, slots, occupant.id, regDeps);
+            showToast(`${occupant.name} unassigned from ${seatLabel(occupant.roomSeatNo)}`);
+          }}
+        >
+          <i className="fas fa-user-times" /> Unassign
+        </button>
+      </>,
     );
   };
 
@@ -193,7 +228,9 @@ export default function SeatingPlan() {
         <input type="file" className="form-control" accept=".csv" />
       </>,
       <>
-        <button className="btn" onClick={closeModal}>Cancel</button>
+        <button className="btn" onClick={closeModal}>
+          Cancel
+        </button>
         <button className="btn btn-primary" onClick={processUpload}>
           <i className="fas fa-file-upload" /> Upload &amp; Allocate
         </button>
@@ -201,212 +238,249 @@ export default function SeatingPlan() {
     );
   };
 
-  const { query, setQuery, filtered: displayRoomRows } = useTableSearch(alloc.rows, (r) => `${r.room} ${r.status}`);
+  const fillSelectedRoom = () => {
+    const remainingSeats = Math.max(0, activeRoom.capacity - activeRow.allocated);
+    if (activeRow.busyWith) {
+      showToast(`${activeRoom.name} is already in use by ${activeRow.busyWith}`);
+      return;
+    }
+    if (!remainingSeats) {
+      showToast(`${activeRoom.name} is already full`);
+      return;
+    }
+    if (!alloc.unassigned.length) {
+      showToast('No unassigned students left to seat');
+      return;
+    }
+    const ids = alloc.unassigned.slice(0, remainingSeats).map((s) => s.id);
+    const result = assignStudentsToRoom(slot, idx, currentExamLabel, slots, ids, activeRoom.name, regDeps);
+    showToast(`${result.placed} student(s) auto-filled into ${activeRoom.name}${result.skipped ? `, ${result.skipped} skipped` : ''}`);
+  };
 
-  const toolbar = (
-    <div className="filter-bar">
-      <select className="form-control" value={idx} onChange={(e) => changeSlot(Number(e.target.value))}>
-        {slots.map((s, i) => (
-          <option key={i} value={i}>{s.date} - {s.session} — {s.subject} ({s.code})</option>
-        ))}
-      </select>
-      <select className="form-control" disabled value="">
-        <option value="">{slot.subject} ({slot.code})</option>
-      </select>
-      <span className="chip"><i className="fas fa-user-graduate" /> {alloc.roster.length} Appearing</span>
-      <button className={`btn btn-sm ${manualMode ? 'btn-primary' : ''}`} onClick={toggleManualMode}>
-        <i className="fas fa-hand-pointer" /> {manualMode ? 'Exit Manual Mode' : 'Manual Assignment'}
-      </button>
-      <button className="btn btn-sm" onClick={openSeatingBulkUploadModal}>
-        <i className="fas fa-file-upload" /> Bulk Upload
-      </button>
-      <button
-        className="btn btn-primary btn-sm"
-        onClick={() =>
-          showActionModal(
-            'Auto Allocate Seats',
-            `Re-run automatic seat allocation for ${alloc.roster.length} appearing students (${slot.date} - ${slot.session}, ${slot.subject}) across available rooms by capacity. Any manual changes made for this session will be overwritten. Rooms already claimed by another exam running at the same date/time are skipped.`,
-            {
-              icon: 'fa-magic',
-              confirmLabel: 'Allocate',
-              confirmIcon: 'fa-magic',
-              onConfirm: () => runAutoAllocate(slot, currentExamLabel, idx, slots, regDeps),
-            },
-          )
-        }
-      >
-        <i className="fas fa-magic" /> Auto Allocate
-      </button>
-      <button
-        className="btn btn-sm"
-        style={{ marginLeft: 'auto' }}
-        onClick={() =>
-          showActionModal('Export Seating Chart', `The room-wise seating chart and student-wise seat numbers for ${slot.date} - ${slot.session} (${slot.subject}) have been exported.`, {
-            icon: 'fa-file-pdf',
-            confirmLabel: 'Download PDF',
-            confirmIcon: 'fa-download',
-          })
-        }
-      >
-        <i className="fas fa-file-pdf" /> Export Seating Chart
-      </button>
-    </div>
-  );
+  const seatRemainingStudents = () => {
+    if (!alloc.unassigned.length) {
+      showToast('No unassigned students left to seat');
+      return;
+    }
+    const result = autoAllocateRemaining(slot, currentExamLabel, idx, slots, regDeps);
+    showToast(`${result.placed} remaining student(s) seated automatically${result.skipped ? `, ${result.skipped} could not be seated` : ''}`);
+  };
 
-  if (!manualMode) {
-    return (
-      <div className="page-content">
-        <div className="alert alert-info"><i className="fas fa-info-circle" /> Allocate rooms and seats for each exam date and session.</div>
-        {toolbar}
-        {overflowAlert}
-        <div className="card">
-          <div className="card-header">
-            <h3><i className="fas fa-chair" /> Room Allocation — {slot.subject} ({slot.date} - {slot.session})</h3>
-            <div className="flex gap-2" style={{ alignItems: 'center' }}>
-              <SearchInput value={query} onChange={setQuery} placeholder="Search rooms..." />
-              <span className="text-muted">{alloc.totalAllocated} / {alloc.totalCapacity} seats used</span>
-            </div>
-          </div>
-          <div className="card-body">
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>Room</th><th>Capacity</th><th>Allocated</th><th>Available Seats</th><th>Seat Numbers</th><th>Status</th></tr></thead>
-                <tbody>
-                  {displayRoomRows.map((r) => (
-                    <tr key={r.room}>
-                      <td>{r.room}</td>
-                      <td>{r.capacity}</td>
-                      <td>{r.allocated}</td>
-                      <td>{r.available}</td>
-                      <td>
-                        {r.occupants.length ? (
-                          <button className="btn btn-sm" onClick={() => viewSeatingRoomOccupants(r.room)}>
-                            <i className="fas fa-list" /> View {r.occupants.length}
-                          </button>
-                        ) : (
-                          <span className="text-muted">—</span>
-                        )}
-                      </td>
-                      <td>
-                        {r.busyWith ? (
-                          <span className="badge badge-neutral" title="Claimed by another exam at this date/time">
-                            <i className="fas fa-lock" /> In Use — {r.busyWith}
-                          </span>
-                        ) : (
-                          <span className={`badge ${STATUS_CLASS[r.status]}`}>{r.status}</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
+  const overflowAlert =
+    alloc.unassigned.length > 0 ? (
+      <div className="alert alert-warning">
+        <i className="fas fa-exclamation-triangle" /> {alloc.unassigned.length} student(s) are still unassigned. Tap one below to pick them up, then tap an empty seat — or tap an empty seat first to search for a student.
       </div>
-    );
-  }
+    ) : null;
 
-  const allChecked = alloc.unassigned.length > 0 && alloc.unassigned.every((s) => selectedIds.has(s.id));
-  const selectableRooms = data.rooms.filter((r) => !alloc.rows.find((x) => x.room === r.name).busyWith);
+  const seatRows = [];
+  for (let pos = 1; pos <= usableSeats; pos++) {
+    const r = Math.floor((pos - 1) / SEATMAP_COLS);
+    (seatRows[r] = seatRows[r] || []).push(pos);
+  }
 
   return (
     <div className="page-content">
       <div className="alert alert-info">
-        <i className="fas fa-info-circle" /> Manual mode: drag a student onto a room, or check several and use Move Selected. Drag out of a room and onto Unassigned to undo.
+        <i className="fas fa-info-circle" /> Select a room from the infrastructure list below, pick the date/session, set how many seats are in play, then tap seats to map students onto them — just like booking seats on RedBus or BookMyShow.
       </div>
-      {toolbar}
-      {overflowAlert}
-      <div className="seating-toolbar-row">
-        <div className={`seating-selected-chip${selectedIds.size ? ' active' : ''}`}>
-          <i className="fas fa-check-square" /> {selectedIds.size} selected
-        </div>
-        <select className="form-control" id="bulkAssignRoomSelect">
-          <option value="">Move selected to room...</option>
-          {selectableRooms.map((r) => (
-            <option key={r.name} value={r.name}>{r.name}</option>
+
+      <div className="filter-bar">
+        <select className="form-control" value={idx} onChange={(e) => changeSlot(Number(e.target.value))}>
+          {slots.map((s, i) => (
+            <option key={i} value={i}>
+              {s.date} - {s.session} — {s.subject} ({s.code})
+            </option>
           ))}
         </select>
-        <button className="btn btn-sm btn-primary" onClick={() => bulkAssignSelectedToRoom(document.getElementById('bulkAssignRoomSelect').value)}>
-          <i className="fas fa-arrow-right" /> Move Selected
+        <span className="chip">
+          <i className="fas fa-user-graduate" /> {alloc.roster.length} Appearing
+        </span>
+        <span className="chip">
+          <i className="fas fa-chair" /> {alloc.totalAllocated} / {alloc.totalCapacity} seated
+        </span>
+        <button className="btn btn-sm" onClick={openSeatingBulkUploadModal}>
+          <i className="fas fa-file-upload" /> Bulk Upload
+        </button>
+        <button className="btn btn-success btn-sm" onClick={seatRemainingStudents} disabled={alloc.unassigned.length === 0}>
+          <i className="fas fa-magic" /> Seat Remaining
+        </button>
+        <button
+          className="btn btn-primary btn-sm"
+          onClick={() =>
+            showActionModal(
+              'Auto Allocate Seats',
+              `Re-run automatic seat allocation for ${alloc.roster.length} appearing students (${slot.date} - ${slot.session}, ${slot.subject}) across available rooms by capacity. Any manual changes made for this session will be overwritten. Rooms already claimed by another exam running at the same date/time are skipped.`,
+              {
+                icon: 'fa-magic',
+                confirmLabel: 'Allocate',
+                confirmIcon: 'fa-magic',
+                onConfirm: () => runAutoAllocate(slot, currentExamLabel, idx, slots, regDeps),
+              },
+            )
+          }
+        >
+          <i className="fas fa-magic" /> Auto Allocate
+        </button>
+        <button
+          className="btn btn-sm"
+          style={{ marginLeft: 'auto' }}
+          onClick={() =>
+            showActionModal('Export Seating Chart', `The room-wise seating chart and student-wise seat numbers for ${slot.date} - ${slot.session} (${slot.subject}) have been exported.`, {
+              icon: 'fa-file-pdf',
+              confirmLabel: 'Download PDF',
+              confirmIcon: 'fa-download',
+            })
+          }
+        >
+          <i className="fas fa-file-pdf" /> Export Seating Chart
         </button>
       </div>
-      <div className="seating-manual-grid">
-        <div
-          className="card seat-unassigned-panel"
-          onDragOver={(e) => e.preventDefault()}
-          onDragEnter={(e) => e.currentTarget.classList.add('drag-over')}
-          onDragLeave={(e) => e.currentTarget.classList.remove('drag-over')}
-          onDrop={(e) => {
-            e.currentTarget.classList.remove('drag-over');
-            handleUnassignDrop();
-          }}
-        >
-          <div className="card-header">
-            <h3><i className="fas fa-user-graduate" /> Unassigned ({alloc.unassigned.length})</h3>
-            <label className="seat-select-all">
+
+      {overflowAlert}
+
+      <div className="seating-auto-panel">
+        <div>
+          <div className="title"><i className="fas fa-bolt" /> Smart Seating Automation</div>
+          <div className="sub">Use automation for the repetitive work, then fine-tune individual seats manually where needed.</div>
+        </div>
+        <div className="actions">
+          <button className="btn btn-sm" onClick={fillSelectedRoom} disabled={activeRow.busyWith || alloc.unassigned.length === 0 || activeRow.available <= 0}>
+            <i className="fas fa-chair" /> Fill {activeRoom.name}
+          </button>
+          <button className="btn btn-success btn-sm" onClick={seatRemainingStudents} disabled={alloc.unassigned.length === 0}>
+            <i className="fas fa-magic" /> Auto Seat Remaining
+          </button>
+        </div>
+      </div>
+
+      <div className="section-title" style={{ fontSize: 14 }}>
+        <i className="fas fa-building" /> Select a Room
+      </div>
+      <div className="seatmap-rooms">
+        {data.rooms.map((r) => {
+          const row = alloc.rows.find((x) => x.room === r.name);
+          const isBusy = !!row.busyWith;
+          const pct = Math.round((row.allocated / row.capacity) * 100);
+          return (
+            <div key={r.name} className={`seatmap-room-card${activeRoomName === r.name ? ' active' : ''}${isBusy ? ' busy' : ''}`} onClick={() => !isBusy && changeRoom(r.name)} title={isBusy ? `In use by ${row.busyWith}` : undefined}>
+              <div className="name">
+                <i className={`fas ${isBusy ? 'fa-lock' : 'fa-door-open'}`} /> {r.name}
+              </div>
+              <div className="count">{isBusy ? `In use — ${row.busyWith}` : `${row.allocated} / ${row.capacity} seated`}</div>
+              <div className="mini-bar">
+                <div className="mini-bar-fill" style={{ width: `${isBusy ? 100 : pct}%` }} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="card">
+        <div className="card-header">
+          <h3>
+            <i className="fas fa-chair" /> {activeRoom.name} Seat Map
+          </h3>
+          {!activeRow.busyWith && (
+            <div className="flex gap-2" style={{ alignItems: 'center' }}>
+              <label className="text-muted" style={{ fontSize: 12, fontWeight: 600 }}>
+                No. of Seats
+              </label>
               <input
-                type="checkbox"
-                checked={allChecked}
-                onChange={(e) => toggleSelectAll(alloc.unassigned.map((s) => s.id), e.target.checked)}
-              />{' '}
-              Select all
-            </label>
-          </div>
+                type="number"
+                className="form-control"
+                style={{ width: 90 }}
+                min={Math.max(1, maxOccupiedPos)}
+                max={activeRoom.capacity}
+                value={usableSeats}
+                onChange={(e) => setSeatCountDraft(Number(e.target.value) || activeRoom.capacity)}
+              />
+              <span className="text-muted" style={{ fontSize: 12 }}>
+                of {activeRoom.capacity} capacity
+              </span>
+            </div>
+          )}
+        </div>
+        {activeRow.busyWith ? (
           <div className="card-body">
-            <div className="seat-unassigned-body">
-              {alloc.unassigned.length === 0 ? (
-                <div className="seat-room-empty"><i className="fas fa-check-circle" />Everyone is seated</div>
-              ) : (
-                alloc.unassigned.map((s) => (
-                  <SeatCard key={s.id} s={s} checkbox selected={selectedIds.has(s.id)} onDragStart={handleDragStart} onToggleSelect={toggleSelect} />
-                ))
-              )}
+            <div className="text-center empty-state">
+              <i className="fas fa-lock" />
+              <p>
+                {activeRoom.name} is already claimed by <strong>{activeRow.busyWith}</strong>, running at the same date and time. Pick a different room above.
+              </p>
             </div>
           </div>
-        </div>
-        <div className="seating-room-grid">
-          {data.rooms.map((r) => {
-            const row = alloc.rows.find((x) => x.room === r.name);
-            const isBusyElsewhere = !!row.busyWith;
-            const pct = Math.round((row.allocated / row.capacity) * 100);
-            return (
-              <div
-                key={r.name}
-                className={`seat-room${isBusyElsewhere ? ' seat-room-busy' : ''}`}
-                data-status={row.status}
-                onDragOver={isBusyElsewhere ? undefined : (e) => e.preventDefault()}
-                onDragEnter={isBusyElsewhere ? undefined : (e) => e.currentTarget.classList.add('drag-over')}
-                onDragLeave={isBusyElsewhere ? undefined : (e) => e.currentTarget.classList.remove('drag-over')}
-                onDrop={
-                  isBusyElsewhere
-                    ? undefined
-                    : (e) => {
-                        e.currentTarget.classList.remove('drag-over');
-                        handleDrop(r.name);
-                      }
-                }
-              >
-                <div className="seat-room-header">
-                  <div className="seat-room-name"><i className="fas fa-door-open" /> {r.name}</div>
-                  <span className="seat-room-count">{isBusyElsewhere ? 'In Use' : `${row.allocated}/${row.capacity}`}</span>
-                </div>
-                <div className="seat-room-bar"><div className="seat-room-bar-fill" style={{ width: `${isBusyElsewhere ? 100 : pct}%` }} /></div>
-                <div className="seat-room-body">
-                  {row.occupants.length > 0 ? (
-                    row.occupants.map((o) => (
-                      <SeatCard key={o.id} s={o} removeBtn selected={selectedIds.has(o.id)} onDragStart={handleDragStart} onRemove={removeSeatAssignment} />
-                    ))
-                  ) : isBusyElsewhere ? (
-                    <div className="seat-room-empty"><i className="fas fa-lock" />In use by {row.busyWith}</div>
-                  ) : (
-                    <div className="seat-room-empty"><i className="fas fa-arrow-down" />Drop students here</div>
-                  )}
+        ) : (
+        <div className="card-body">
+          <div className="seatmap-legend">
+            <span className="seatmap-legend-item">
+              <span className="seatmap-legend-swatch available" /> Available
+            </span>
+            <span className="seatmap-legend-item">
+              <span className="seatmap-legend-swatch occupied" /> Occupied
+            </span>
+            <span className="seatmap-legend-item">
+              <span className="seatmap-legend-swatch armed" /> Ready to place
+            </span>
+          </div>
+
+          {armedStudent && (
+            <div className="seatmap-armed-bar">
+              <i className="fas fa-hand-pointer" style={{ color: 'var(--success)' }} />
+              <span className="label">
+                Tap an empty seat to place {armedStudent.name} ({armedStudent.id})
+              </span>
+              <button className="btn btn-sm" style={{ marginLeft: 'auto' }} onClick={() => setArmedStudentId(null)}>
+                Cancel
+              </button>
+            </div>
+          )}
+
+          <div className="seatmap-front">Invigilator's Desk</div>
+
+          <div className="seatmap-grid">
+            {seatRows.map((positions, rowIdx) => (
+              <div className="seatmap-row" key={rowIdx}>
+                <div className="seatmap-row-label">{String.fromCharCode(65 + rowIdx)}</div>
+                <div className="seatmap-seats">
+                  {positions.map((pos) => {
+                    const occupant = activeRow.occupants.find((o) => o.roomSeatNo === pos);
+                    const isOccupied = !!occupant;
+                    return (
+                      <button
+                        key={pos}
+                        type="button"
+                        className={`seatmap-seat${isOccupied ? ' occupied' : ''}${!isOccupied && armedStudent ? ' armable' : ''}`}
+                        title={isOccupied ? `${occupant.name} (${occupant.id})` : `Seat ${seatLabel(pos)} — empty`}
+                        onClick={() => (isOccupied ? handleSeatOccupiedClick(occupant) : handleSeatEmptyClick(pos))}
+                      >
+                        {isOccupied ? initials(occupant.name) : seatLabel(pos)}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
-            );
-          })}
+            ))}
+          </div>
+
+          <div className="section-title" style={{ fontSize: 13, marginTop: 24, marginBottom: 12 }}>
+            <i className="fas fa-user-graduate" /> Unassigned for this Session ({alloc.unassigned.length})
+          </div>
+          {alloc.unassigned.length === 0 ? (
+            <p className="text-muted" style={{ fontSize: 12 }}>
+              Everyone is seated.
+            </p>
+          ) : (
+            <div className="flex gap-2" style={{ flexWrap: 'wrap' }}>
+              {alloc.unassigned.map((s) => (
+                <span key={s.id} className={`seatmap-passenger-chip${armedStudentId === s.id ? ' armed' : ''}`} onClick={() => setArmedStudentId((prev) => (prev === s.id ? null : s.id))}>
+                  <i className={`fas ${armedStudentId === s.id ? 'fa-check-circle' : 'fa-user'}`} /> {s.name} ({s.id})
+                </span>
+              ))}
+            </div>
+          )}
         </div>
+        )}
       </div>
     </div>
   );

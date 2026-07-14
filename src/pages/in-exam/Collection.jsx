@@ -8,17 +8,11 @@ import { IN_EXAM_TIMETABLES, getCollectionSlots, getCollectionRows } from '../..
 export default function Collection() {
   const { showActionModal } = useModal();
   const currentExamLabel = useAuthStore((s) => s.currentExamLabel);
-  const currentMode = useAuthStore((s) => s.currentMode);
   const selectedSlotIndex = useCollectionStore((s) => s.selectedSlotIndex);
   const statusFilter = useCollectionStore((s) => s.statusFilter);
   const changeExam = useCollectionStore((s) => s.changeExam);
   const changeSlot = useCollectionStore((s) => s.changeSlot);
   const setStatusFilter = useCollectionStore((s) => s.setStatusFilter);
-
-  const isAffiliated = currentMode === 'affiliated';
-  const modeAlert = isAffiliated
-    ? 'Affiliated: Verify answer sheet collection against attendance, then generate a dispatch report for submission to the university.'
-    : 'Verify answer sheet collection matches attendance, then move to bundle creation for evaluation.';
 
   const slots = getCollectionSlots(currentExamLabel);
   const idx = Math.min(selectedSlotIndex, Math.max(slots.length - 1, 0));
@@ -28,20 +22,12 @@ export default function Collection() {
   const { query, setQuery, filtered: searchedRows } = useTableSearch(displayRows, (r) => `${r.room} ${r.status}`);
 
   const verifyCollection = () => {
-    if (isAffiliated) {
-      showActionModal('Collection Verified', 'Answer sheets verified against attendance. Proceed to generate the dispatch report for the university.', {
-        icon: 'fa-truck',
-        confirmLabel: 'Generate Dispatch Report',
-        confirmIcon: 'fa-truck',
-      });
-    } else {
-      showActionModal('Collection Verified', 'Answer sheets verified. Next step is Bundle Creation (Post-Exam) for evaluation.', {
-        icon: 'fa-check-circle',
-        iconColor: '#059669',
-        confirmLabel: 'OK',
-        confirmIcon: 'fa-check',
-      });
-    }
+    showActionModal('Collection Verified', 'Answer sheets verified. Next step is Bundle Creation (Post-Exam) for evaluation.', {
+      icon: 'fa-check-circle',
+      iconColor: 'var(--success)',
+      confirmLabel: 'OK',
+      confirmIcon: 'fa-check',
+    });
   };
 
   const generateDispatchReport = () => {
@@ -55,7 +41,7 @@ export default function Collection() {
   return (
     <div className="page-content">
       <div className="alert alert-info">
-        <i className="fas fa-info-circle" /> {modeAlert}
+        <i className="fas fa-info-circle" /> Verify answer sheet collection matches attendance, then move to bundle creation for evaluation.
       </div>
       <div className="filter-bar">
         <select className="form-control" value={currentExamLabel} onChange={(e) => changeExam(e.target.value)}>

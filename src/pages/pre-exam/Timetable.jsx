@@ -151,8 +151,8 @@ function AddSlotForm({ examLabel, onAdded }) {
 export default function Timetable() {
   const { openModal, closeModal, showActionModal } = useModal();
   const { showToast } = useToast();
+  const [viewMode, setViewMode] = useState('table');
   const currentExamLabel = useAuthStore((s) => s.currentExamLabel);
-  const currentMode = useAuthStore((s) => s.currentMode);
   const openExam = useAuthStore((s) => s.openExam);
   const slotsByExam = useTimetableStore((s) => s.slotsByExam);
   const removeSlot = useTimetableStore((s) => s.removeSlot);
@@ -165,9 +165,6 @@ export default function Timetable() {
   const sessionsSummary = slots.length ? `${uniqueSessions.join('/') || 'No'} session(s) for ${slots.length} theory paper${slots.length === 1 ? '' : 's'}` : 'No sessions scheduled yet';
 
   const { query, setQuery, filtered: displaySlots } = useTableSearch(slots.map((s, i) => ({ ...s, _index: i })), (s) => `${s.date} ${s.session} ${s.subject} ${s.code}`);
-
-  const isAffiliated = currentMode === 'affiliated';
-  const modeAlert = isAffiliated ? 'Affiliated: Import or manually enter the university-released timetable.' : currentMode === 'hybrid' ? 'Hybrid: Create internal/practical timetable in ERP; import the university timetable for external subjects.' : 'Autonomous: Create the timetable directly in ERP.';
 
   const openAddSlotModal = () => {
     openModal('Add Timetable Slot', <AddSlotForm examLabel={currentExamLabel} />, <></>);
@@ -204,7 +201,7 @@ export default function Timetable() {
 
   return (
     <div className="page-content">
-      <div className="alert alert-info"><i className="fas fa-info-circle" /> {modeAlert}</div>
+      <div className="alert alert-info"><i className="fas fa-info-circle" /> Create the exam timetable directly in ERP.</div>
       <div className="stats-grid">
         <div className="stat-card">
           <i className="fas fa-calendar-check icon" />
@@ -225,25 +222,9 @@ export default function Timetable() {
             <option key={key} value={key}>{key}</option>
           ))}
         </select>
-        {!isAffiliated && (
-          <button className="btn btn-primary btn-sm" onClick={openAddSlotModal}>
-            <i className="fas fa-plus" /> Add Slot
-          </button>
-        )}
-        {currentMode !== 'autonomous' && (
-          <button
-            className={`btn ${isAffiliated ? 'btn-primary' : ''} btn-sm`}
-            onClick={() =>
-              showActionModal('Import University Timetable', 'Select the university-released timetable file to import exam dates and sessions.', {
-                icon: 'fa-file-import',
-                confirmLabel: 'Choose File',
-                confirmIcon: 'fa-upload',
-              })
-            }
-          >
-            <i className="fas fa-file-import" /> Import University Timetable
-          </button>
-        )}
+        <button className="btn btn-primary btn-sm" onClick={openAddSlotModal}>
+          <i className="fas fa-plus" /> Add Slot
+        </button>
         <button className="btn btn-success btn-sm" style={{ marginLeft: 'auto' }} onClick={publishTimetable}>
           <i className="fas fa-check" /> Publish Timetable
         </button>
@@ -252,50 +233,102 @@ export default function Timetable() {
         <div className="card-header">
           <h3><i className="fas fa-calendar-alt" /> Exam Timetable</h3>
           <div className="flex gap-2" style={{ alignItems: 'center' }}>
+            <div className="timetable-view-toggle" aria-label="Timetable view mode">
+              <button className={viewMode === 'table' ? 'active' : ''} onClick={() => setViewMode('table')} title="Table view">
+                <i className="fas fa-list" /> Table View
+              </button>
+              <button className={viewMode === 'calendar' ? 'active' : ''} onClick={() => setViewMode('calendar')} title="Calendar card view">
+                <i className="fas fa-calendar-alt" /> Calendar View
+              </button>
+            </div>
             <SearchInput value={query} onChange={setQuery} placeholder="Search subjects..." />
             <span className="text-muted">{slots.length} subject(s) scheduled</span>
           </div>
         </div>
         <div className="card-body">
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr><th>Date</th><th>Session</th><th>Subject</th><th>Time</th><th>Duration</th><th>Status</th><th></th></tr>
-              </thead>
-              <tbody>
-                {displaySlots.length === 0 && (
-                  <tr><td colSpan={7} className="text-center text-muted" style={{ padding: 20 }}>No slots scheduled yet for this exam.</td></tr>
-                )}
-                {displaySlots.map((s) => {
-                  const isPublished = s.published !== false;
-                  const session = TIMETABLE_SESSION_STYLE[s.session] || { cls: 'badge-neutral', icon: 'fa-clock' };
-                  return (
-                    <tr key={s._index}>
-                      <td style={{ borderLeft: `3px solid ${isPublished ? 'var(--success)' : 'var(--warning)'}`, whiteSpace: 'nowrap' }}>
-                        <div style={{ fontWeight: 600 }}>{s.date}</div>
-                        <div className="text-muted" style={{ fontSize: 11 }}>{weekdayOf(s.date)}</div>
-                      </td>
-                      <td><span className={`badge ${session.cls}`}><i className={`fas ${session.icon}`} /> {s.session}</span></td>
-                      <td>
-                        <div style={{ fontWeight: 600 }}>{s.subject}</div>
-                        <div className="text-muted" style={{ fontSize: 11, fontFamily: 'monospace' }}>{s.code}</div>
-                      </td>
-                      <td><span className="badge badge-neutral"><i className="fas fa-clock" /> {s.time}</span></td>
-                      <td><span className="text-muted"><i className="fas fa-stopwatch" /> {s.duration}</span></td>
-                      <td><span className={`badge ${isPublished ? 'badge-success' : 'badge-warning'}`}><i className={`fas ${isPublished ? 'fa-check-circle' : 'fa-hourglass-half'}`} /> {isPublished ? 'Published' : 'Scheduled'}</span></td>
-                      <td>
-                        {!isPublished && (
-                          <button className="btn btn-sm btn-danger" onClick={() => handleRemoveSlot(s._index)}>
-                            <i className="fas fa-trash" /> Remove
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          {viewMode === 'table' ? (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Date</th><th>Session</th><th>Subject</th><th>Time</th><th>Duration</th><th>Status</th><th></th></tr>
+                </thead>
+                <tbody>
+                  {displaySlots.length === 0 && (
+                    <tr><td colSpan={7} className="text-center text-muted" style={{ padding: 20 }}>No slots scheduled yet for this exam.</td></tr>
+                  )}
+                  {displaySlots.map((s) => {
+                    const isPublished = s.published !== false;
+                    const session = TIMETABLE_SESSION_STYLE[s.session] || { cls: 'badge-neutral', icon: 'fa-clock' };
+                    return (
+                      <tr key={s._index}>
+                        <td style={{ borderLeft: `3px solid ${isPublished ? 'var(--success)' : 'var(--warning)'}`, whiteSpace: 'nowrap' }}>
+                          <div style={{ fontWeight: 600 }}>{s.date}</div>
+                          <div className="text-muted" style={{ fontSize: 11 }}>{weekdayOf(s.date)}</div>
+                        </td>
+                        <td><span className={`badge ${session.cls}`}><i className={`fas ${session.icon}`} /> {s.session}</span></td>
+                        <td>
+                          <div style={{ fontWeight: 600 }}>{s.subject}</div>
+                          <div className="text-muted" style={{ fontSize: 11, fontFamily: 'monospace' }}>{s.code}</div>
+                        </td>
+                        <td><span className="badge badge-neutral"><i className="fas fa-clock" /> {s.time}</span></td>
+                        <td><span className="text-muted"><i className="fas fa-stopwatch" /> {s.duration}</span></td>
+                        <td><span className={`badge ${isPublished ? 'badge-success' : 'badge-warning'}`}><i className={`fas ${isPublished ? 'fa-check-circle' : 'fa-hourglass-half'}`} /> {isPublished ? 'Published' : 'Scheduled'}</span></td>
+                        <td>
+                          {!isPublished && (
+                            <button className="btn btn-sm btn-danger" onClick={() => handleRemoveSlot(s._index)}>
+                              <i className="fas fa-trash" /> Remove
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="timetable-card-grid">
+              {displaySlots.length === 0 && (
+                <div className="empty-state" style={{ gridColumn: '1 / -1' }}>
+                  <i className="fas fa-calendar-times" />
+                  <p>{query ? 'No slots match this search.' : 'No slots scheduled yet for this exam.'}</p>
+                </div>
+              )}
+              {displaySlots.map((s) => {
+                const isPublished = s.published !== false;
+                const session = TIMETABLE_SESSION_STYLE[s.session] || { cls: 'badge-neutral', icon: 'fa-clock' };
+                return (
+                  <div key={s._index} className={`timetable-slot-card ${isPublished ? 'published' : 'scheduled'}`}>
+                    <div className="timetable-slot-date">
+                      <div>
+                        <strong>{s.date}</strong>
+                        <span>{weekdayOf(s.date)}</span>
+                      </div>
+                      <span className={`badge ${session.cls}`}><i className={`fas ${session.icon}`} /> {s.session}</span>
+                    </div>
+                    <div className="timetable-slot-subject">
+                      <h4>{s.subject}</h4>
+                      <span>{s.code}</span>
+                    </div>
+                    <div className="timetable-slot-meta">
+                      <span><i className="fas fa-clock" /> {s.time}</span>
+                      <span><i className="fas fa-stopwatch" /> {s.duration}</span>
+                    </div>
+                    <div className="timetable-slot-footer">
+                      <span className={`badge ${isPublished ? 'badge-success' : 'badge-warning'}`}>
+                        <i className={`fas ${isPublished ? 'fa-check-circle' : 'fa-hourglass-half'}`} /> {isPublished ? 'Published' : 'Scheduled'}
+                      </span>
+                      {!isPublished && (
+                        <button className="btn btn-sm btn-danger" onClick={() => handleRemoveSlot(s._index)}>
+                          <i className="fas fa-trash" /> Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
     </div>

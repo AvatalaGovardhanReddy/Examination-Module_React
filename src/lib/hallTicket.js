@@ -7,7 +7,7 @@ import { CURRENT_STUDENT_ID } from '../store/useAuthStore.js';
 // student. `timetableSlots` is that exam's own slot list (from
 // useTimetableStore) — pass it in rather than looking it up here so this
 // stays a pure function of its args.
-export function downloadHallTicket({ student, examLabel, seatNumber, mode, timetableSlots, showToast }) {
+export function downloadHallTicket({ student, examLabel, seatNumber, timetableSlots, showToast }) {
   const hallTicketNo = 'HT-' + student.id;
   const subjectRows = timetableSlots.map((slot) => `<tr><td>${slot.code}</td><td>${slot.subject}</td><td>${slot.date}</td><td>${slot.session}</td><td>${slot.time}</td></tr>`).join('');
   const content = `
@@ -39,7 +39,7 @@ export function downloadHallTicket({ student, examLabel, seatNumber, mode, timet
 <div class="header">
   <h1>EXAMINATION ERP</h1>
   <h2>College of Engineering</h2>
-  <p>${mode.label} Mode — ${mode.desc}</p>
+  <p>Autonomous Institute Affiliated to University</p>
 </div>
 <div class="title">Hall Ticket / Admit Card</div>
 <div class="top-row">

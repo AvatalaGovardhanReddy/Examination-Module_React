@@ -1,12 +1,10 @@
 import { useState } from 'react';
 import { data } from '../../data/seed.js';
-import { useAuthStore } from '../../store/useAuthStore.js';
 import { useBundleStore } from '../../store/useBundleStore.js';
 import { useModal } from '../../lib/ModalProvider.jsx';
 import { useToast } from '../../lib/ToastProvider.jsx';
 import { useTableSearch } from '../../lib/useTableSearch.js';
 import SearchInput from '../../components/shared/SearchInput.jsx';
-import AffiliatedNotApplicable from '../../components/shared/AffiliatedNotApplicable.jsx';
 import { AssignEvaluatorForm, viewBundleModal, bundleSeatRange } from './bundleShared.jsx';
 
 const BUNDLE_SIZE_PRESETS = [10, 15, 20, 25];
@@ -55,30 +53,58 @@ function CreateBundleForm({ subject, remaining, lastEnd }) {
 export default function Bundle() {
   const { openModal, closeModal } = useModal();
   const { showToast } = useToast();
-  const currentMode = useAuthStore((s) => s.currentMode);
   const bundles = useBundleStore((s) => s.bundles);
   const bundleSelectedSubjectCode = useBundleStore((s) => s.bundleSelectedSubjectCode);
   const changeBundleSubject = useBundleStore((s) => s.changeBundleSubject);
-
-  if (currentMode === 'affiliated') {
-    return (
-      <AffiliatedNotApplicable
-        icon="fa-layer-group"
-        title="Bundle Creation Not Required"
-        message="Under Affiliated mode, answer sheets are dispatched directly to the university for evaluation — no college-side bundling is needed."
-      />
-    );
-  }
-  const modeAlert = currentMode === 'hybrid' ? 'Hybrid mode: Create bundles for college-evaluated internal/practical answer sheets. External subjects go to the university.' : 'Create subject-wise answer sheet bundles for evaluation. (Autonomous mode)';
 
   const subject = data.subjects.find((s) => s.code === bundleSelectedSubjectCode) || data.subjects[0];
   const subjectBundles = bundles.filter((b) => b.subjectCode === subject.code);
   const bundledSheets = subjectBundles.reduce((sum, b) => sum + (b.sheets || 0), 0);
   const remainingSheets = Math.max(0, subject.verifiedSheets - bundledSheets);
+  const assignedBundles = subjectBundles.filter((b) => b.status !== 'Unassigned').length;
+  const unassignedBundles = subjectBundles.filter((b) => b.status === 'Unassigned').length;
   const lastEnd = subjectBundles.reduce((max, b) => {
     const end = Number(b.range.split(' - ')[1]);
     return isNaN(end) ? max : Math.max(max, end);
   }, 0);
+  const summaryCards = [
+    {
+      label: 'Total Bundles',
+      value: subjectBundles.length,
+      sub: 'Created for this subject',
+      icon: 'fa-layer-group',
+    },
+    {
+      label: 'Total Seats',
+      value: subject.verifiedSheets,
+      sub: 'Verified answer sheets available',
+      icon: 'fa-chair',
+    },
+    {
+      label: 'Bundled Sheets',
+      value: bundledSheets,
+      sub: 'Already packed into bundles',
+      icon: 'fa-box-archive',
+    },
+    {
+      label: 'Remaining Sheets',
+      value: remainingSheets,
+      sub: 'Still available to bundle',
+      icon: 'fa-hourglass-half',
+    },
+    {
+      label: 'Assigned Bundles',
+      value: assignedBundles,
+      sub: 'Sent for evaluation',
+      icon: 'fa-user-check',
+    },
+    {
+      label: 'Unassigned Bundles',
+      value: unassignedBundles,
+      sub: 'Waiting for evaluator',
+      icon: 'fa-user-clock',
+    },
+  ];
 
   const { query, setQuery, filtered: displayBundles } = useTableSearch(subjectBundles, (b) => `${b.id} ${b.subject} ${b.evaluator} ${b.status}`);
 
@@ -99,7 +125,19 @@ export default function Bundle() {
   return (
     <div className="page-content">
       <div className="alert alert-info">
-        <i className="fas fa-info-circle" /> {modeAlert}
+        <i className="fas fa-info-circle" /> Create subject-wise answer sheet bundles for evaluation.
+      </div>
+      <div className="stats-grid" style={{ marginBottom: 16 }}>
+        {summaryCards.map((card) => (
+          <div key={card.label} className="stat-card">
+            <div className="icon">
+              <i className={`fas ${card.icon}`} />
+            </div>
+            <div className="label">{card.label}</div>
+            <div className="value">{card.value}</div>
+            <div className="sub">{card.sub}</div>
+          </div>
+        ))}
       </div>
       <div className="filter-bar">
         <select className="form-control" value={subject.code} onChange={(e) => changeBundleSubject(e.target.value)}>
@@ -110,7 +148,7 @@ export default function Bundle() {
           ))}
         </select>
         <span className="chip">
-          <i className="fas fa-check-circle" style={{ color: '#059669' }} /> {subject.verifiedSheets} Verified Sheets
+          <i className="fas fa-check-circle" style={{ color: 'var(--success)' }} /> {subject.verifiedSheets} Verified Sheets
         </span>
         <span className="chip">
           <i className="fas fa-layer-group" /> {bundledSheets} Bundled

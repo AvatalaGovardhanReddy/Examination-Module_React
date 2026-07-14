@@ -54,6 +54,23 @@ export function resolveSubjectCode(cfg, program, name) {
   return cfg.codes[name] || '';
 }
 
+// A single student's exam subjects — the same defaultByProgram/override/
+// perStudentBacklog resolution getRegistrationRoster uses, but standalone
+// (no fee/selection/approval state needed) so pages upstream of Registration
+// — Eligibility's "View" modal — can show "subjects this student will
+// appear for" without pulling in registration-specific store state.
+export function getStudentSubjects(examLabel, student) {
+  const cfg = registrationSubjects[examLabel] || registrationSubjects['Sem IV Regular Apr 2026'];
+  let subjects;
+  if (cfg.perStudentBacklog) {
+    subjects = cfg.perStudentBacklog[student.id] || ['General'];
+  } else {
+    const override = cfg.overrides && cfg.overrides[student.id];
+    subjects = override ? override.subjects : cfg.defaultByProgram ? cfg.defaultByProgram[student.program] || cfg.default || ['General'] : cfg.default;
+  }
+  return subjects.map((name) => ({ name, code: resolveSubjectCode(cfg, student.program, name) }));
+}
+
 // Subject options for the Registration page's subject filter dropdown — the
 // exam's full subject list (or, for backlog-only exams, the distinct set of
 // subjects actually assigned across students) paired with its code.

@@ -1,6 +1,7 @@
 import { Route, Routes } from 'react-router-dom';
 import Sidebar from './Sidebar.jsx';
 import Topbar from './Topbar.jsx';
+import WorkflowStrip from './WorkflowStrip.jsx';
 import { ALL_LINKS, RequireRole, pageComponentFor } from '../../routes.jsx';
 import ScrutinyBundleReview from '../../pages/post-exam/ScrutinyBundleReview.jsx';
 
@@ -17,6 +18,7 @@ export default function AppShell() {
       <div className="main">
         <Topbar />
         <div className="content" id="pageContent">
+          <WorkflowStrip />
           <Routes>
             {ALL_LINKS.map((link) => (
               <Route

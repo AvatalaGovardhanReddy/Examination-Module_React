@@ -12,10 +12,10 @@ const MEMO_PREFIX_MAP = {
 };
 
 function gradeColor(grade) {
-  if (grade.startsWith('A')) return '#059669';
-  if (grade.startsWith('B+')) return '#0284c7';
+  if (grade.startsWith('A')) return 'var(--success)';
+  if (grade.startsWith('B+')) return 'var(--info)';
   if (grade === 'B') return '#ca8a04';
-  if (grade === 'C') return '#dc2626';
+  if (grade === 'C') return 'var(--danger)';
   return 'var(--text)';
 }
 
@@ -38,7 +38,7 @@ export default function MyResult() {
 
   const header = (semLabel) => (
     <>
-      <div style={{ background: 'linear-gradient(135deg,#1e40af,#1d4ed8)', color: '#fff', padding: '24px 28px' }}>
+      <div style={{ background: 'var(--gradient-brand)', color: '#fff', padding: '24px 28px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
             <div style={{ width: 56, height: 56, borderRadius: '50%', background: 'rgba(255,255,255,.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 24, fontWeight: 700 }}>AS</div>
@@ -100,14 +100,14 @@ export default function MyResult() {
                 </span>
                 <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>/ 10</span>
               </div>
-              <div style={{ marginTop: 8, height: 6, background: '#e2e8f0', borderRadius: 3, overflow: 'hidden' }}>
-                <div style={{ height: '100%', width: `${sgpaPct}%`, background: 'linear-gradient(90deg,#3b82f6,#2563eb)', borderRadius: 3 }} />
+              <div style={{ marginTop: 8, height: 6, background: 'var(--border)', borderRadius: 3, overflow: 'hidden' }}>
+                <div style={{ height: '100%', width: `${sgpaPct}%`, background: 'var(--gradient-brand)', borderRadius: 3 }} />
               </div>
             </div>
             <div className="stat-card">
               <div className="label">Cumulative CGPA</div>
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-                <span className="value" style={{ color: '#059669' }}>
+                <span className="value" style={{ color: 'var(--success)' }}>
                   {sem.cgpa}
                 </span>
                 <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>/ 10</span>
@@ -168,7 +168,7 @@ export default function MyResult() {
                     <td className="text-center">{m.credits}</td>
                   </tr>
                 ))}
-                <tr style={{ fontWeight: 700, background: '#f8fafc' }}>
+                <tr style={{ fontWeight: 700, background: 'var(--card-alt)' }}>
                   <td colSpan={2}>Total</td>
                   <td className="text-center">{totalMax}</td>
                   <td className="text-center" style={{ color: 'var(--primary)' }}>
@@ -183,16 +183,16 @@ export default function MyResult() {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginTop: 20, paddingTop: 16, borderTop: '1px solid var(--border)' }}>
             <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 12, color: 'var(--text-muted)' }}>
               <span>
-                <span style={{ color: '#059669', fontWeight: 700 }}>A+, A</span> — Excellent
+                <span style={{ color: 'var(--success)', fontWeight: 700 }}>A+, A</span> — Excellent
               </span>
               <span>
-                <span style={{ color: '#0284c7', fontWeight: 700 }}>B+</span> — Very Good
+                <span style={{ color: 'var(--info)', fontWeight: 700 }}>B+</span> — Very Good
               </span>
               <span>
                 <span style={{ color: '#ca8a04', fontWeight: 700 }}>B</span> — Good
               </span>
               <span>
-                <span style={{ color: '#dc2626', fontWeight: 700 }}>C, D</span> — Needs Improvement
+                <span style={{ color: 'var(--danger)', fontWeight: 700 }}>C, D</span> — Needs Improvement
               </span>
             </div>
             <button className="btn btn-primary" onClick={downloadStudentMarksMemo} style={{ padding: '10px 24px' }}>

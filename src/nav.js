@@ -28,7 +28,7 @@ export const NAV_SECTIONS = [
   },
   {
     id: 'in-exam',
-    label: 'In-Exam',
+    label: 'Exam Day',
     icon: 'fa-pen-alt',
     links: [
       { id: 'attendance', path: '/attendance', label: 'Attendance', roles: ['exam-branch', 'admin', 'invigilator'] },

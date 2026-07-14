@@ -1,11 +1,9 @@
 import { useMemo, useState } from 'react';
-import { useAuthStore } from '../../store/useAuthStore.js';
 import { useBundleStore } from '../../store/useBundleStore.js';
 import { useModal } from '../../lib/ModalProvider.jsx';
 import { useToast } from '../../lib/ToastProvider.jsx';
 import { useTableSearch } from '../../lib/useTableSearch.js';
 import SearchInput from '../../components/shared/SearchInput.jsx';
-import AffiliatedNotApplicable from '../../components/shared/AffiliatedNotApplicable.jsx';
 import { bundleSeatNumbers, DISPLAY_NAME_POOL } from './bundleShared.jsx';
 
 // A row's Seat No. is this bundle's own seat number (see
@@ -59,6 +57,49 @@ function MarksEntryCard({ bundle, awaitingEntry, onChangeBundle }) {
   // updates live as the evaluator types, so the grand total is visible in
   // one place instead of having to add up 25+ rows by eye.
   const totalMarksSoFar = rows.reduce((sum, r) => sum + (rowTotal(r.sheet) || 0), 0);
+  const submittedCount = rows.filter((r) => rowTotal(r.sheet) != null).length;
+  const pendingCount = rows.length - submittedCount;
+  const averageMark = submittedCount > 0 ? totalMarksSoFar / submittedCount : 0;
+  const maxMarksPerSeat = 100;
+  const evaluatorName = bundle.evaluator && bundle.evaluator !== '—' ? bundle.evaluator : 'Unassigned';
+  const evaluatorInitials = evaluatorName
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join('') || '—';
+  const summaryCards = [
+    {
+      label: 'No. of Seats',
+      value: rows.length,
+      sub: 'Answer sheets in this bundle',
+      icon: 'fa-chair',
+    },
+    {
+      label: 'Marks Submitted',
+      value: submittedCount,
+      sub: 'Rows with internal and external marks',
+      icon: 'fa-check-circle',
+    },
+    {
+      label: 'Pending',
+      value: pendingCount,
+      sub: 'Rows still awaiting marks',
+      icon: 'fa-hourglass-half',
+    },
+    {
+      label: 'Avg Mark',
+      value: submittedCount > 0 ? averageMark.toFixed(1) : '0.0',
+      sub: 'Average total per seat',
+      icon: 'fa-chart-line',
+    },
+    {
+      label: 'Max Marks',
+      value: maxMarksPerSeat,
+      sub: `Per seat · ${rows.length * maxMarksPerSeat} overall`,
+      icon: 'fa-award',
+    },
+  ];
 
   const handleSubmit = () => {
     const bad = new Set();
@@ -163,6 +204,29 @@ function MarksEntryCard({ bundle, awaitingEntry, onChangeBundle }) {
 
   return (
     <>
+      <div className="stats-grid" style={{ marginBottom: 16 }}>
+        {summaryCards.map((card) => (
+          <div key={card.label} className="stat-card">
+            <div className="icon">
+              <i className={`fas ${card.icon}`} />
+            </div>
+            <div className="label">{card.label}</div>
+            <div className="value">{card.value}</div>
+            <div className="sub">{card.sub}</div>
+          </div>
+        ))}
+        <div className="stat-card" style={{ gridColumn: 'span 1' }}>
+          <div className="icon">
+            <i className="fas fa-user-tie" />
+          </div>
+          <div className="label">Evaluator</div>
+          <div className="value" style={{ fontSize: 20 }}>{evaluatorName}</div>
+          <div className="sub">Bundle {bundle.id} · {bundle.subject}</div>
+          <div className="chip" style={{ marginTop: 10, width: 'fit-content' }}>
+            <i className="fas fa-id-badge" /> {evaluatorInitials}
+          </div>
+        </div>
+      </div>
       <div className="filter-bar">
         <select className="form-control" value={bundle.id} onChange={(e) => onChangeBundle(e.target.value)}>
           {awaitingEntry.map((b) => (
@@ -260,15 +324,11 @@ function MarksEntryCard({ bundle, awaitingEntry, onChangeBundle }) {
 }
 
 export default function MarksEntry() {
-  const currentMode = useAuthStore((s) => s.currentMode);
   const bundles = useBundleStore((s) => s.bundles);
   const marksEntrySelectedBundleId = useBundleStore((s) => s.marksEntrySelectedBundleId);
   const changeMarksEntryBundle = useBundleStore((s) => s.changeMarksEntryBundle);
 
-  if (currentMode === 'affiliated') {
-    return <AffiliatedNotApplicable icon="fa-pencil-alt" title="Marks Entry Not Required" message="External marks are received from the university via result import under Affiliated mode." />;
-  }
-  const modeAlert = currentMode === 'hybrid' ? 'Hybrid mode: Evaluator enters marks for internal/practical bundles only.' : 'Evaluator: Enter marks for assigned bundles. Validate before submission.';
+  const modeAlert = 'Evaluator: Enter marks for assigned bundles. Validate before submission.';
 
   const awaitingEntry = bundles.filter((b) => b.status === 'Assigned');
   if (awaitingEntry.length === 0) {

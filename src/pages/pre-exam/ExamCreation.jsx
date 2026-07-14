@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { examCreationCatalog } from '../../data/programs.js';
-import { MODE_INFO, useAuthStore } from '../../store/useAuthStore.js';
+import { useAuthStore } from '../../store/useAuthStore.js';
 import { EXAM_STATUS_INFO, useExamCreationStore } from '../../store/useExamCreationStore.js';
 import { useModal } from '../../lib/ModalProvider.jsx';
 import { useToast } from '../../lib/ToastProvider.jsx';
@@ -17,12 +17,76 @@ function formatExamDate(isoDate) {
 
 const STATUS_BADGE_CLASS = { Active: 'badge-success', 'Pre-Exam': 'badge-warning', Closed: 'badge-danger' };
 
+// Opens inline inside the "Create Exam" modal — the form owns its own
+// draft state (year/type/dates), separate from the page, since it now only
+// exists for the lifetime of the modal.
+function CreateExamForm({ onCreate }) {
+  const { closeModal } = useModal();
+  const { showToast } = useToast();
+  const [year, setYear] = useState('2025-26');
+  const [examType, setExamType] = useState(examCreationCatalog.examTypes[0]);
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+
+  const handleSubmit = () => {
+    if (!startDate || !endDate) {
+      showToast('Please select both a start date and an end date');
+      return;
+    }
+    if (endDate < startDate) {
+      showToast('End date cannot be before the start date');
+      return;
+    }
+    closeModal();
+    onCreate({ year, examType, startDate, endDate });
+  };
+
+  return (
+    <>
+      <div className="form-row">
+        <div className="form-group">
+          <label>Academic Year</label>
+          <select className="form-control" value={year} onChange={(e) => setYear(e.target.value)}>
+            {examCreationCatalog.academicYears.map((y) => (
+              <option key={y}>{y}</option>
+            ))}
+          </select>
+        </div>
+        <div className="form-group">
+          <label>Exam Type</label>
+          <select className="form-control" value={examType} onChange={(e) => setExamType(e.target.value)}>
+            {examCreationCatalog.examTypes.map((t) => (
+              <option key={t}>{t}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <div className="form-row">
+        <div className="form-group">
+          <label>Start Date</label>
+          <input type="date" className="form-control" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+        </div>
+        <div className="form-group">
+          <label>End Date</label>
+          <input type="date" className="form-control" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+        </div>
+      </div>
+      <div className="modal-footer-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
+        <button className="btn" onClick={closeModal}>
+          Cancel
+        </button>
+        <button className="btn btn-primary" onClick={handleSubmit}>
+          <i className="fas fa-check" /> Create & Activate Exam
+        </button>
+      </div>
+    </>
+  );
+}
+
 export default function ExamCreation() {
   const navigate = useNavigate();
   const { openModal, closeModal } = useModal();
   const { showToast } = useToast();
-  const currentMode = useAuthStore((s) => s.currentMode);
-  const setMode = useAuthStore((s) => s.setMode);
   const recentExams = useExamCreationStore((s) => s.recentExams);
   const createExam = useExamCreationStore((s) => s.createExam);
   const deleteExam = useExamCreationStore((s) => s.deleteExam);
@@ -44,23 +108,14 @@ export default function ExamCreation() {
 
   const { query, setQuery, filtered: filteredExams } = useTableSearch(recentExams, (e) => `${e.label} ${e.program} ${e.programCode} ${e.sem} ${e.type} ${e.status}`);
 
-  const handleCreateExam = () => {
-    if (!startDate || !endDate) {
-      showToast('Please select both a start date and an end date');
-      return;
-    }
-    if (endDate < startDate) {
-      showToast('End date cannot be before the start date');
-      return;
-    }
+  const handleCreateExam = ({ year, examType, startDate, endDate }) => {
     const startDisplay = formatExamDate(startDate);
     const endDisplay = formatExamDate(endDate);
     const label = createExam({ programName, programCode: program.code, semester, examType, year, startDate: startDisplay, endDate: endDisplay });
-    const m = MODE_INFO[currentMode];
     openModal(
       'Exam Created Successfully',
       <div className="text-center" style={{ padding: 20 }}>
-        <i className="fas fa-check-circle" style={{ fontSize: 48, color: '#059669' }} />
+        <i className="fas fa-check-circle" style={{ fontSize: 48, color: 'var(--success)' }} />
         <h3 style={{ marginTop: 12 }}>Exam Created Successfully</h3>
         <p className="text-muted">
           {label} has been created for {programName} [{program.code}], {semester}, under {m.label} mode, scheduled from {startDisplay} to {endDisplay}, and is ready for activation. Declare and publish its fee structure from the Fee Structure page.
@@ -79,10 +134,13 @@ export default function ExamCreation() {
     showToast('Exam created: ' + label);
   };
 
+  const openCreateExamModal = () => {
+    openModal('Create New Exam', <CreateExamForm onCreate={handleCreateExam} />, <></>);
+  };
+
   const confirmDeleteExam = (examLabel) => {
     const e = recentExams.find((x) => x.label === examLabel);
     if (!e) return;
-    const m = MODE_INFO[e.mode];
     openModal(
       'Delete Exam',
       <>
@@ -95,7 +153,6 @@ export default function ExamCreation() {
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <tbody>
             <tr><td style={{ fontWeight: 600, padding: '6px 0', width: 140 }}>Exam Type</td><td>{e.type}</td></tr>
-            <tr><td style={{ fontWeight: 600, padding: '6px 0' }}>Control Mode</td><td>{m.label}</td></tr>
             <tr><td style={{ fontWeight: 600, padding: '6px 0' }}>Exam Dates</td><td>{e.startDate} – {e.endDate}</td></tr>
             <tr><td style={{ fontWeight: 600, padding: '6px 0' }}>Status</td><td><span className="badge badge-warning">{e.status}</span></td></tr>
           </tbody>
@@ -120,7 +177,6 @@ export default function ExamCreation() {
   const openExamModal = (examLabel) => {
     const e = recentExams.find((x) => x.label === examLabel);
     if (!e) return;
-    const m = MODE_INFO[e.mode];
     const info = EXAM_STATUS_INFO[e.status] || EXAM_STATUS_INFO['Pre-Exam'];
     const goToNextStep = () => {
       closeModal();
@@ -175,7 +231,7 @@ export default function ExamCreation() {
   return (
     <div className="page-content">
       <div className="alert alert-info">
-        <i className="fas fa-info-circle" /> Create a new examination instance. Select academic details, exam type, and control mode.
+        <i className="fas fa-info-circle" /> Manage examination instances — create a new exam or open an existing one to jump to its next step.
       </div>
       <div className="card">
         <div className="card-header">
@@ -242,13 +298,6 @@ export default function ExamCreation() {
             </button>
           </div>
         </div>
-      </div>
-
-      <div className="card mt-4">
-        <div className="card-header">
-          <h3><i className="fas fa-history" /> Recent Exams</h3>
-          <SearchInput value={query} onChange={setQuery} placeholder="Search exams..." />
-        </div>
         <div className="card-body">
           <div className="table-wrap">
             <table>
@@ -257,14 +306,11 @@ export default function ExamCreation() {
               </thead>
               <tbody>
                 {filteredExams.map((e) => {
-                  const m = MODE_INFO[e.mode];
-                  const modeBadgeClass = e.mode === 'affiliated' ? 'badge-neutral' : 'badge-info';
                   return (
                     <tr key={e.label}>
                       <td>{e.label}</td>
                       <td>{e.sem}</td>
                       <td>{e.type}</td>
-                      <td><span className={`badge ${modeBadgeClass}`}>{m.label}</span></td>
                       <td>{e.startDate}</td>
                       <td>{e.endDate}</td>
                       <td><span className={`badge ${STATUS_BADGE_CLASS[e.status]}`}>{e.status}</span></td>

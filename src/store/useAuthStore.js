@@ -17,12 +17,6 @@ export const ROLE_DATA = {
 // loggedInUser, so every "student" login sees the same person's data.
 export const CURRENT_STUDENT_ID = 'S001';
 
-export const MODE_INFO = {
-  autonomous: { label: 'Autonomous', icon: 'fa-university', desc: 'Full exam cycle managed by college' },
-  affiliated: { label: 'Affiliated', icon: 'fa-building', desc: 'University-controlled exam process' },
-  hybrid: { label: 'Hybrid', icon: 'fa-handshake', desc: 'College + University combined' },
-};
-
 const SESSION_KEY = 'examDemoSession';
 
 function loadSession() {
@@ -35,13 +29,11 @@ function loadSession() {
   return null;
 }
 
-// Auth/session + the two other globally-shared bits of state the old app
-// kept as plain `let`s in core.js: currentMode and currentExamLabel. Neither
-// is persisted across a reload in the old app (only the login session is) —
-// preserved as-is here.
+// Auth/session + the other globally-shared bit of state the old app kept as
+// a plain `let` in core.js: currentExamLabel. Not persisted across a reload
+// in the old app (only the login session is) — preserved as-is here.
 export const useAuthStore = create((set, get) => ({
   loggedInUser: loadSession(),
-  currentMode: 'autonomous',
   currentExamLabel: 'Sem IV Regular Apr 2026',
 
   login(role) {
@@ -61,10 +53,6 @@ export const useAuthStore = create((set, get) => ({
     } catch {
       // ignore
     }
-  },
-
-  setMode(mode) {
-    set({ currentMode: mode });
   },
 
   // Mirrors openExam() from core.js: switching to a different exam resets

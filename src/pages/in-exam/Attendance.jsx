@@ -32,7 +32,7 @@ function AttendanceCard({ sessionKey, slots, idx, slot, room, roster, session, o
     submitAttendanceAction(sessionKey, draft);
     showActionModal('Attendance Submitted', `Room ${room} attendance for ${slot.subject} (${slot.date} - ${slot.session}) has been recorded — ${presentCount} of ${roster.length} present. Waiting for Exam Branch verification.`, {
       icon: 'fa-check-circle',
-      iconColor: '#059669',
+      iconColor: 'var(--success)',
       showCancel: false,
       confirmLabel: 'OK',
       confirmIcon: 'fa-check',
@@ -47,7 +47,7 @@ function AttendanceCard({ sessionKey, slots, idx, slot, room, roster, session, o
     verifyAttendanceAction(sessionKey);
     showActionModal('Attendance Verified & Locked', `Room ${room} attendance for ${slot.subject} has been verified by the Exam Branch and is now locked. Ready for D-Form generation.`, {
       icon: 'fa-lock',
-      iconColor: '#059669',
+      iconColor: 'var(--success)',
       showCancel: false,
       confirmLabel: 'OK',
       confirmIcon: 'fa-check',
@@ -84,7 +84,7 @@ function AttendanceCard({ sessionKey, slots, idx, slot, room, roster, session, o
           ))}
         </select>
         <span className="chip">
-          <i className="fas fa-user-check" style={{ color: '#059669' }} /> {presentCount} Present
+          <i className="fas fa-user-check" style={{ color: 'var(--success)' }} /> {presentCount} Present
         </span>
         {statusBadge}
         <button className="btn btn-primary btn-sm" style={{ marginLeft: 'auto' }} onClick={handleSubmit} disabled={session.submitted} title={session.submitted ? 'Already submitted for this room' : undefined}>

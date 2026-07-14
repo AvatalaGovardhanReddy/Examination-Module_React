@@ -16,7 +16,7 @@ export default function MySeating() {
   return (
     <div className="page-content">
       <div className="card" style={{ overflow: 'hidden' }}>
-        <div style={{ background: 'linear-gradient(135deg,#1e40af,#1d4ed8)', color: '#fff', padding: '24px 28px' }}>
+        <div style={{ background: 'var(--gradient-brand)', color: '#fff', padding: '24px 28px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
             <div style={{ width: 56, height: 56, borderRadius: '50%', background: 'rgba(255,255,255,.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 24, fontWeight: 700 }}>AS</div>
             <div>

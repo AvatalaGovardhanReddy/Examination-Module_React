@@ -244,9 +244,9 @@ export default function InvigilatorDuty() {
           <option value="Pending">Pending</option>
           <option value="Not Assigned">Not Assigned</option>
         </select>
-        <span className="chip"><i className="fas fa-check-circle" style={{ color: '#059669' }} /> {confirmedCount} Confirmed</span>
-        {pendingCount > 0 && <span className="chip"><i className="fas fa-clock" style={{ color: '#d97706' }} /> {pendingCount} Pending</span>}
-        {unassignedCount > 0 && <span className="chip"><i className="fas fa-exclamation-circle" style={{ color: '#dc2626' }} /> {unassignedCount} Unassigned</span>}
+        <span className="chip"><i className="fas fa-check-circle" style={{ color: 'var(--success)' }} /> {confirmedCount} Confirmed</span>
+        {pendingCount > 0 && <span className="chip"><i className="fas fa-clock" style={{ color: 'var(--warning)' }} /> {pendingCount} Pending</span>}
+        {unassignedCount > 0 && <span className="chip"><i className="fas fa-exclamation-circle" style={{ color: 'var(--danger)' }} /> {unassignedCount} Unassigned</span>}
         {!isInvigilatorRole && (
           <>
             <button className="btn btn-primary btn-sm" onClick={() => openAssignInvigilatorModal()}>

@@ -1,9 +1,9 @@
 import { create } from 'zustand';
 import { useAuthStore } from './useAuthStore.js';
 import { eligibilityExams } from '../data/eligibilityExams.js';
-import { computeEligibility } from '../lib/eligibility.js';
+import { computeEligibility, DEFAULT_ELIGIBILITY_CRITERIA } from '../lib/eligibility.js';
 
-export const useEligibilityStore = create((set) => ({
+export const useEligibilityStore = create((set, get) => ({
   // Manual overrides keyed by student id (true = force eligible, false =
   // force not eligible) — lets the Exam Branch correct a borderline case
   // instead of eligibility being a frozen, uneditable computed value.
@@ -13,6 +13,8 @@ export const useEligibilityStore = create((set) => ({
   // ('' = all) — separate from the exam selector.
   programFilter: '',
   semFilter: '',
+  // Set via the Eligibility page's "Set Eligibility Criteria" modal.
+  criteria: DEFAULT_ELIGIBILITY_CRITERIA,
 
   resetForNewExam() {
     set({ overrides: {}, approved: false, programFilter: '', semFilter: '' });
@@ -22,13 +24,20 @@ export const useEligibilityStore = create((set) => ({
     const exam = eligibilityExams[useAuthStore.getState().currentExamLabel] || eligibilityExams['Sem IV Regular Apr 2026'];
     const s = exam.students.find((st) => st.id === studentId);
     if (!s) return;
-    const computed = computeEligibility(s);
+    const computed = computeEligibility(s, get().criteria);
     set((state) => {
       const overrides = { ...state.overrides };
       if (checked === computed.eligible) delete overrides[studentId];
       else overrides[studentId] = checked;
       return { overrides };
     });
+  },
+
+  // Changing criteria re-derives eligibility for everyone, so any manual
+  // overrides made under the old rules are cleared — same reasoning as
+  // regenerate().
+  setCriteria(criteria) {
+    set({ criteria, overrides: {}, approved: false });
   },
 
   regenerate() {

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { data } from '../../data/seed.js';
-import { useAuthStore, CURRENT_STUDENT_ID } from '../../store/useAuthStore.js';
+import { CURRENT_STUDENT_ID } from '../../store/useAuthStore.js';
 import { useRevaluationStore, REVAL_EXTRA_STUDENTS, REVAL_EXTRA_SUBJECTS } from '../../store/useRevaluationStore.js';
 import { useStudentPortalStore } from '../../store/useStudentPortalStore.js';
 import { REVAL_STAGE_INFO } from '../../lib/revaluationStages.js';
@@ -205,110 +205,15 @@ function NewApplicationForm({ onSubmit }) {
   );
 }
 
-function TrackApplicationForm({ existingStudents, existingSubjects, onSubmit }) {
-  const { closeModal } = useModal();
-  const [student, setStudent] = useState(existingStudents[0] || 'New Student');
-  const [subject, setSubject] = useState(existingSubjects[0] || 'General');
-  const [appNum, setAppNum] = useState('');
-  return (
-    <>
-      <div className="form-group">
-        <label>Student</label>
-        <select className="form-control" value={student} onChange={(e) => setStudent(e.target.value)}>
-          {(existingStudents.length ? existingStudents : ['New Student']).map((s) => (
-            <option key={s}>{s}</option>
-          ))}
-        </select>
-      </div>
-      <div className="form-group">
-        <label>Subject</label>
-        <select className="form-control" value={subject} onChange={(e) => setSubject(e.target.value)}>
-          {(existingSubjects.length ? existingSubjects : ['General']).map((s) => (
-            <option key={s}>{s}</option>
-          ))}
-        </select>
-      </div>
-      <div className="form-group">
-        <label>University Application Number</label>
-        <input className="form-control" placeholder="Enter application #" value={appNum} onChange={(e) => setAppNum(e.target.value)} />
-      </div>
-      <div className="modal-footer-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
-        <button className="btn" onClick={closeModal}>
-          Cancel
-        </button>
-        <button
-          className="btn btn-primary"
-          onClick={() => {
-            onSubmit(student, subject);
-            closeModal();
-          }}
-        >
-          Track Application
-        </button>
-      </div>
-    </>
-  );
-}
-
-function UpdateUniStatusForm({ r, onSubmit }) {
-  const { closeModal } = useModal();
-  const [status, setStatus] = useState(r.uniStatus);
-  const [revised, setRevised] = useState('');
-  return (
-    <>
-      {detailTable([
-        ['Subject', r.subject],
-        ['Original Marks', r.marks],
-        [
-          'Current Status',
-          <span key="s" className={`badge ${r.uniStatusClass}`}>
-            {r.uniStatus}
-          </span>,
-        ],
-      ])}
-      <div className="form-group" style={{ marginTop: 16 }}>
-        <label>New Status</label>
-        <select className="form-control" value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option>Submitted to University</option>
-          <option>Awaiting University</option>
-          <option value="Revised Result Received">Revised Result Received</option>
-        </select>
-      </div>
-      {status === 'Revised Result Received' && (
-        <div className="form-group">
-          <label>Revised Marks</label>
-          <input type="number" className="form-control" min="0" max="100" value={revised} onChange={(e) => setRevised(e.target.value)} />
-        </div>
-      )}
-      <div className="modal-footer-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
-        <button className="btn" onClick={closeModal}>
-          Cancel
-        </button>
-        <button
-          className="btn btn-primary"
-          onClick={() => {
-            onSubmit(status, revised);
-            closeModal();
-          }}
-        >
-          Update
-        </button>
-      </div>
-    </>
-  );
-}
 
 export default function Revaluation() {
   const { openModal, closeModal } = useModal();
   const { showToast } = useToast();
-  const currentMode = useAuthStore((s) => s.currentMode);
   const revalExams = useRevaluationStore((s) => s.revalExams);
   const selectedRevalExam = useRevaluationStore((s) => s.selectedRevalExam);
   const changeRevalExam = useRevaluationStore((s) => s.changeRevalExam);
   const assignEvaluator = useRevaluationStore((s) => s.assignEvaluator);
   const newApplication = useRevaluationStore((s) => s.newApplication);
-  const trackApplication = useRevaluationStore((s) => s.trackApplication);
-  const updateUniStatus = useRevaluationStore((s) => s.updateUniStatus);
   const studentRevalApps = useStudentPortalStore((s) => s.revalApplications);
   const uploadScannedCopy = useStudentPortalStore((s) => s.uploadScannedCopy);
   const updateRevisedMarks = useStudentPortalStore((s) => s.updateRevisedMarks);
@@ -321,15 +226,10 @@ export default function Revaluation() {
   ));
   const cfg = revalExams[selectedRevalExam] || revalExams['Sem IV Regular Apr 2026'];
 
-  // Both hooks are called unconditionally (React's Rules of Hooks) even
-  // though only one list is rendered, since which branch renders depends on
-  // currentMode which can change between renders.
-  const uniList = cfg.universityRevaluationTracking;
   const appList = cfg.revaluationApplications;
-  const uniSearch = useTableSearch(uniList, (r) => `${r.student} ${r.subject} ${r.uniStatus}`);
   const appSearch = useTableSearch(appList, (r) => `${r.student} ${r.subject} ${r.status}`);
 
-  const phaseBar = (isAffiliated) => (
+  const phaseBar = (
     <div className="phase-bar" style={{ marginBottom: 16 }}>
       <div className="phase">
         <i className="fas fa-user-edit" /> Student Applies
@@ -338,7 +238,7 @@ export default function Revaluation() {
         <i className="fas fa-receipt" /> Fee / Request Verification
       </div>
       <div className="phase">
-        <i className={`fas ${isAffiliated ? 'fa-university' : 'fa-cogs'}`} /> {isAffiliated ? 'Track University Revaluation' : 'Revaluation in ERP'}
+        <i className="fas fa-cogs" /> Revaluation in ERP
       </div>
       <div className="phase">
         <i className="fas fa-check-double" /> Update Revised Result
@@ -346,158 +246,7 @@ export default function Revaluation() {
     </div>
   );
 
-  if (currentMode === 'affiliated') {
-    const list = uniList;
-    const awaiting = list.filter((r) => r.uniStatus === 'Awaiting University' || r.uniStatus === 'Submitted to University').length;
-    const received = list.filter((r) => r.uniStatus === 'Revised Result Received').length;
-    const { query, setQuery, filtered: displayList } = uniSearch;
-
-    const openResultModal = (r) => {
-      const revised = Number(r.revised);
-      const delta = revised - r.marks;
-      const deltaText = delta > 0 ? <span style={{ color: 'var(--success)' }}>+{delta} marks</span> : delta < 0 ? <span style={{ color: 'var(--danger)' }}>{delta} marks</span> : 'No change';
-      openModal(
-        `Revaluation Result — ${r.student}`,
-        <>
-          {detailTable([
-            ['Student', r.student],
-            ['Subject', r.subject],
-            ['Original Marks', r.marks],
-            ['Revised Marks', <strong key="r">{revised}</strong>],
-            ['Change', deltaText],
-          ])}
-          <p className="text-muted" style={{ marginTop: 12 }}>
-            The university has released the revised result.
-          </p>
-        </>,
-        <button className="btn" onClick={closeModal}>
-          Close
-        </button>,
-      );
-    };
-    const openFeeReminderModal = (r) => {
-      openModal(
-        'Send Fee Reminder',
-        <>
-          {detailTable([
-            ['Student', r.student],
-            ['Subject', r.subject],
-            ['Original Marks', r.marks],
-            ['Revaluation Fee', '₹500'],
-            [
-              'Fee Status',
-              <span key="s" className="badge badge-danger">
-                Pending
-              </span>,
-            ],
-          ])}
-          <p className="text-muted" style={{ marginTop: 12 }}>
-            A reminder notification will be sent to the student to complete payment before this application can be submitted to the university.
-          </p>
-        </>,
-        <>
-          <button className="btn" onClick={closeModal}>
-            Cancel
-          </button>
-          <button
-            className="btn btn-primary"
-            onClick={() => {
-              closeModal();
-              showToast(`Fee reminder sent to ${r.student} for ${r.subject}`);
-            }}
-          >
-            <i className="fas fa-paper-plane" /> Send Reminder
-          </button>
-        </>,
-      );
-    };
-    const openUpdateModal = (r) => {
-      openModal(`Update University Status — ${r.student}`, <UpdateUniStatusForm r={r} onSubmit={(status, revised) => { updateUniStatus(r.student, status, revised); showToast(`University status updated for ${r.student}`); }} />, <></>);
-    };
-    const openTrack = () => {
-      const students = [...new Set(list.map((r) => r.student))];
-      const subjects = [...new Set(list.map((r) => r.subject))];
-      openModal('Track University Revaluation', <TrackApplicationForm existingStudents={students} existingSubjects={subjects} onSubmit={(s, sub) => { trackApplication(s, sub); showToast(`Tracking application for ${s}`); }} />, <></>);
-    };
-
-    return (
-      <div className="page-content">
-        <div className="alert alert-info">
-          <i className="fas fa-info-circle" /> Affiliated mode: Track the student's revaluation application submitted to the university. Update the record once the university releases the revised result.
-        </div>
-        {phaseBar(true)}
-        <div className="filter-bar">
-          <select className="form-control" value={selectedRevalExam} onChange={(e) => changeRevalExam(e.target.value)}>
-            {revalOptions}
-          </select>
-          <span className="chip">{list.length} Applications</span>
-          <span className="chip">{awaiting} Awaiting University</span>
-          <span className="chip">{received} Revised Result Received</span>
-          <button className="btn btn-primary btn-sm" style={{ marginLeft: 'auto' }} onClick={openTrack}>
-            <i className="fas fa-plus" /> Track New Application
-          </button>
-        </div>
-        <div className="card">
-          <div className="card-header">
-            <h3>
-              <i className="fas fa-redo-alt" /> University Revaluation Tracking
-            </h3>
-            <SearchInput value={query} onChange={setQuery} />
-          </div>
-          <div className="card-body">
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Student</th>
-                    <th>Subject</th>
-                    <th>Original Marks</th>
-                    <th>Fee Status</th>
-                    <th>University Status</th>
-                    <th>Revised Result</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {displayList.map((r, i) => (
-                    <tr key={i}>
-                      <td>{r.student}</td>
-                      <td>{r.subject}</td>
-                      <td>{r.marks}</td>
-                      <td>
-                        <span className={`badge ${r.feePaid ? 'badge-success' : 'badge-danger'}`}>{r.feePaid ? 'Paid' : 'Pending'}</span>
-                      </td>
-                      <td>
-                        <span className={`badge ${r.uniStatusClass}`}>{r.uniStatus}</span>
-                      </td>
-                      <td>{r.revised}</td>
-                      <td>
-                        {r.uniStatus === 'Revised Result Received' ? (
-                          <button className="btn btn-sm" onClick={() => openResultModal(r)}>
-                            View
-                          </button>
-                        ) : r.uniStatus === 'Fee Pending' ? (
-                          <button className="btn btn-sm" onClick={() => openFeeReminderModal(r)}>
-                            Remind
-                          </button>
-                        ) : (
-                          <button className="btn btn-sm" onClick={() => openUpdateModal(r)}>
-                            Update
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  const modeAlert = currentMode === 'hybrid' ? 'Hybrid mode: Full revaluation cycle in ERP for internal/practical subjects; track university revaluation for external subjects.' : 'Students can apply for revaluation. Full cycle management in autonomous mode.';
+  const modeAlert = 'Students can apply for revaluation. Full cycle management in ERP.';
   const list = appList;
   const inProgress = list.filter((r) => r.status === 'In Progress').length;
   const completed = list.filter((r) => r.status.startsWith('Revised')).length;
@@ -726,7 +475,7 @@ export default function Revaluation() {
       <div className="alert alert-info">
         <i className="fas fa-info-circle" /> {modeAlert}
       </div>
-      {phaseBar(false)}
+      {phaseBar}
       {studentRevalCard}
       <div className="filter-bar">
         <select className="form-control" value={selectedRevalExam} onChange={(e) => changeRevalExam(e.target.value)}>

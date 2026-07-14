@@ -1,4 +1,4 @@
-import { useLayoutEffect } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { data } from '../../data/seed.js';
 import { eligibilityExams } from '../../data/eligibilityExams.js';
 import { getProgramCode } from '../../data/programs.js';
@@ -210,9 +210,119 @@ ${tableRows}
   downloadHtmlDocument(`Reports_${examLabel.replace(/\s+/g, '_')}${ext}.html`, content);
 }
 
+function getExamYear(examLabel) {
+  const match = /(\d{4})/.exec(examLabel);
+  return match ? match[1] : 'Unknown';
+}
+
+function getStudentMeta(examLabel, studentId) {
+  const roster = (eligibilityExams[examLabel] || eligibilityExams['Sem IV Regular Apr 2026']).students;
+  return roster.find((s) => s.id === studentId) || data.students.find((s) => s.id === studentId) || {};
+}
+
+function average(values) {
+  return values.length ? Math.round((values.reduce((sum, v) => sum + v, 0) / values.length) * 10) / 10 : 0;
+}
+
+function buildResultAnalytics(examLabel, programFilter = 'All Programs') {
+  const summary = getExamResultSummary(examLabel);
+  const enrichedStudents = summary.studentResults.map((student) => {
+    const meta = getStudentMeta(examLabel, student.id);
+    const marks = student.subjectResults.map((r) => r.mark);
+    const totalMarks = marks.reduce((sum, mark) => sum + mark, 0);
+    const percentage = marks.length ? Math.round((totalMarks / (marks.length * 100)) * 1000) / 10 : 0;
+    return { ...student, program: meta.program || 'B.E. Computer', sem: meta.sem || '—', totalMarks, percentage };
+  });
+  const programs = ['All Programs', ...new Set(enrichedStudents.map((s) => s.program))];
+  const students = programFilter === 'All Programs' ? enrichedStudents : enrichedStudents.filter((s) => s.program === programFilter);
+  const allMarks = students.flatMap((s) => s.subjectResults.map((r) => r.mark));
+  const passCount = students.filter((s) => !s.failed).length;
+  const failCount = students.length - passCount;
+  const subjectStats = summary.subjectStats.map((subject) => {
+    const entries = students
+      .map((student) => ({ student, result: student.subjectResults.find((r) => r.code === subject.code) }))
+      .filter((entry) => entry.result);
+    const marks = entries.map((entry) => entry.result.mark);
+    const pass = entries.filter((entry) => entry.result.mark >= 40).length;
+    const fail = entries.length - pass;
+    const topper = entries.reduce((best, entry) => (!best || entry.result.mark > best.result.mark ? entry : best), null);
+    return {
+      code: subject.code,
+      name: subject.name,
+      total: entries.length,
+      pass,
+      fail,
+      avg: average(marks),
+      max: marks.length ? Math.max(...marks) : 0,
+      min: marks.length ? Math.min(...marks) : 0,
+      topperName: topper ? topper.student.name : '—',
+    };
+  });
+  const sortedByFail = [...subjectStats].sort((a, b) => b.fail - a.fail || a.name.localeCompare(b.name));
+  const toppers = [...students].sort((a, b) => b.percentage - a.percentage).slice(0, 5);
+  const yearTrend = Object.keys(data.examResults).map((label) => {
+    const s = getExamResultSummary(label);
+    const marks = s.studentResults.flatMap((student) => student.subjectResults.map((r) => r.mark));
+    return { label, year: getExamYear(label), avg: average(marks), passPercent: s.passPercent, pass: s.passCount, fail: s.failCount };
+  });
+  return {
+    programs,
+    students,
+    subjectStats,
+    toppers,
+    yearTrend,
+    totalStudents: students.length,
+    passCount,
+    failCount,
+    passPercent: students.length ? Math.round((passCount / students.length) * 1000) / 10 : 0,
+    avgMarks: average(allMarks),
+    maxMarks: allMarks.length ? Math.max(...allMarks) : 0,
+    minMarks: allMarks.length ? Math.min(...allMarks) : 0,
+    mostFailedSubject: sortedByFail[0] || null,
+    leastFailedSubject: [...subjectStats].sort((a, b) => a.fail - b.fail || a.name.localeCompare(b.name))[0] || null,
+  };
+}
+
+function DonutChart({ pass, fail }) {
+  const total = pass + fail;
+  const passPct = total ? Math.round((pass / total) * 100) : 0;
+  return (
+    <div className="result-donut-wrap">
+      <div className="result-donut" style={{ background: `conic-gradient(var(--success) 0 ${passPct}%, var(--danger) ${passPct}% 100%)` }}>
+        <div>
+          <strong>{passPct}%</strong>
+          <span>Pass</span>
+        </div>
+      </div>
+      <div className="result-legend">
+        <span><i style={{ background: 'var(--success)' }} /> Pass: {pass}</span>
+        <span><i style={{ background: 'var(--danger)' }} /> Fail: {fail}</span>
+      </div>
+    </div>
+  );
+}
+
+function BarChart({ rows, valueKey, labelKey = 'code', maxValue }) {
+  const max = maxValue || Math.max(1, ...rows.map((row) => row[valueKey]));
+  return (
+    <div className="result-bar-chart">
+      {rows.map((row) => (
+        <div className="result-bar-row" key={row.code || row.label}>
+          <span>{row[labelKey]}</span>
+          <div className="result-bar-track">
+            <div className="result-bar-fill" style={{ width: `${Math.max(3, (row[valueKey] / max) * 100)}%` }} />
+          </div>
+          <strong>{row[valueKey]}</strong>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function Reports() {
   const { openModal, closeModal } = useModal();
   const { showToast } = useToast();
+  const [analyticsProgram, setAnalyticsProgram] = useState('All Programs');
   const recentExams = useExamCreationStore((s) => s.recentExams);
   const selectedReportsExam = useReportsStore((s) => s.selectedReportsExam);
   const selectedReportsPhase = useReportsStore((s) => s.selectedReportsPhase);
@@ -239,12 +349,16 @@ export default function Reports() {
   );
 
   const preCount = Object.values(exam.reports).filter((r) => r.category === 'Pre-Exam').length;
-  const inCount = Object.values(exam.reports).filter((r) => r.category === 'In-Exam').length;
+  const inCount = Object.values(exam.reports).filter((r) => r.category === 'Exam Day').length;
   const postCount = Object.values(exam.reports).filter((r) => r.category === 'Post-Exam').length;
   const analyticCount = Object.values(exam.reports).filter((r) => r.category === 'Analytics').length;
   const stageIdx = REPORT_STAGE_ORDER.indexOf(exam.stage || 'Analytics');
+  const resultAnalytics = buildResultAnalytics(selectedReportsExam, analyticsProgram);
+  const topFailSubjects = [...resultAnalytics.subjectStats].sort((a, b) => b.fail - a.fail || a.name.localeCompare(b.name)).slice(0, 6);
+  const avgSubjectRows = [...resultAnalytics.subjectStats].sort((a, b) => b.avg - a.avg).slice(0, 6);
+  const trendMax = Math.max(100, ...resultAnalytics.yearTrend.map((row) => row.avg));
 
-  const badgeClassFor = (category) => (category === 'Pre-Exam' ? 'badge-info' : category === 'In-Exam' ? 'badge-warning' : category === 'Post-Exam' ? 'badge-success' : 'badge-neutral');
+  const badgeClassFor = (category) => (category === 'Pre-Exam' ? 'badge-info' : category === 'Exam Day' ? 'badge-warning' : category === 'Post-Exam' ? 'badge-success' : 'badge-neutral');
 
   const openGenerateReportModal = (reportName) => {
     const info = exam.reports[reportName];
@@ -328,7 +442,7 @@ export default function Reports() {
           ))}
         </select>
         <select className="form-control" value={selectedReportsPhase} onChange={(e) => changeReportsPhase(e.target.value)}>
-          {['All Phases', 'Pre-Exam', 'In-Exam', 'Post-Exam', 'Analytics'].map((p) => (
+          {['All Phases', 'Pre-Exam', 'Exam Day', 'Post-Exam', 'Analytics'].map((p) => (
             <option key={p}>{p}</option>
           ))}
         </select>
@@ -348,7 +462,7 @@ export default function Reports() {
           <div className="sub">Eligibility, Registration, Timetable, Hall Ticket, Seating, Invigilator</div>
         </div>
         <div className="stat-card">
-          <div className="label">In-Exam Reports</div>
+          <div className="label">Exam Day Reports</div>
           <div className="value" style={{ fontSize: 16 }}>
             {inCount}
           </div>
@@ -367,6 +481,153 @@ export default function Reports() {
             {analyticCount}
           </div>
           <div className="sub">Pass/Fail, Backlog, Subject-wise, Toppers, Trend</div>
+        </div>
+      </div>
+      <div className="result-analytics-shell">
+        <div className="result-analytics-header">
+          <div>
+            <h3><i className="fas fa-chart-line" /> Result Analytics Dashboard</h3>
+            <p>{selectedReportsExam} result insights by program, year, marks, pass/fail, and subject performance.</p>
+          </div>
+          <div className="flex gap-2" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+            <select className="form-control" value={analyticsProgram} onChange={(e) => setAnalyticsProgram(e.target.value)}>
+              {resultAnalytics.programs.map((program) => (
+                <option key={program}>{program}</option>
+              ))}
+            </select>
+            <span className="chip"><i className="fas fa-calendar" /> {getExamYear(selectedReportsExam)}</span>
+          </div>
+        </div>
+
+        <div className="result-kpi-grid">
+          <div className="result-kpi-card">
+            <span>Total Students</span>
+            <strong>{resultAnalytics.totalStudents}</strong>
+            <small>Result records analyzed</small>
+          </div>
+          <div className="result-kpi-card success">
+            <span>Passed</span>
+            <strong>{resultAnalytics.passCount}</strong>
+            <small>{resultAnalytics.passPercent}% pass rate</small>
+          </div>
+          <div className="result-kpi-card danger">
+            <span>Failed</span>
+            <strong>{resultAnalytics.failCount}</strong>
+            <small>Backlog / failed students</small>
+          </div>
+          <div className="result-kpi-card info">
+            <span>Avg Marks</span>
+            <strong>{resultAnalytics.avgMarks}</strong>
+            <small>Across all subject entries</small>
+          </div>
+          <div className="result-kpi-card">
+            <span>Max Marks</span>
+            <strong>{resultAnalytics.maxMarks}</strong>
+            <small>Highest subject score</small>
+          </div>
+          <div className="result-kpi-card warning">
+            <span>Most Failed Subject</span>
+            <strong>{resultAnalytics.mostFailedSubject?.fail ?? 0}</strong>
+            <small>{resultAnalytics.mostFailedSubject ? `${resultAnalytics.mostFailedSubject.name} (${resultAnalytics.mostFailedSubject.code})` : 'No data'}</small>
+          </div>
+        </div>
+
+        <div className="result-analytics-grid">
+          <div className="card result-chart-card">
+            <div className="card-header">
+              <h3><i className="fas fa-chart-pie" /> Pass / Fail Split</h3>
+            </div>
+            <div className="card-body">
+              <DonutChart pass={resultAnalytics.passCount} fail={resultAnalytics.failCount} />
+            </div>
+          </div>
+          <div className="card result-chart-card">
+            <div className="card-header">
+              <h3><i className="fas fa-chart-bar" /> Subject Fail Count</h3>
+            </div>
+            <div className="card-body">
+              <BarChart rows={topFailSubjects} valueKey="fail" />
+            </div>
+          </div>
+          <div className="card result-chart-card">
+            <div className="card-header">
+              <h3><i className="fas fa-chart-bar" /> Subject Avg Marks</h3>
+            </div>
+            <div className="card-body">
+              <BarChart rows={avgSubjectRows} valueKey="avg" maxValue={100} />
+            </div>
+          </div>
+          <div className="card result-chart-card">
+            <div className="card-header">
+              <h3><i className="fas fa-history" /> Year Wise Trend</h3>
+            </div>
+            <div className="card-body">
+              <BarChart rows={resultAnalytics.yearTrend} valueKey="avg" labelKey="year" maxValue={trendMax} />
+              <div className="result-trend-note">
+                {resultAnalytics.yearTrend.map((row) => (
+                  <span key={row.label}>{row.year}: {row.passPercent}% pass</span>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="result-table-grid">
+          <div className="card">
+            <div className="card-header">
+              <h3><i className="fas fa-book-open" /> Subject Analysis</h3>
+            </div>
+            <div className="card-body">
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>Subject</th><th>Avg</th><th>Max</th><th>Min</th><th>Pass</th><th>Fail</th></tr>
+                  </thead>
+                  <tbody>
+                    {resultAnalytics.subjectStats.map((subject) => (
+                      <tr key={subject.code}>
+                        <td><strong>{subject.name}</strong><div className="text-muted" style={{ fontSize: 11, fontFamily: 'monospace' }}>{subject.code}</div></td>
+                        <td>{subject.avg}</td>
+                        <td>{subject.max}</td>
+                        <td>{subject.min}</td>
+                        <td><span className="badge badge-success">{subject.pass}</span></td>
+                        <td><span className={subject.fail ? 'badge badge-danger' : 'badge badge-neutral'}>{subject.fail}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+          <div className="card">
+            <div className="card-header">
+              <h3><i className="fas fa-trophy" /> Top Students</h3>
+            </div>
+            <div className="card-body">
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>Student</th><th>Program</th><th>%</th><th>SGPA</th><th>Result</th></tr>
+                  </thead>
+                  <tbody>
+                    {resultAnalytics.toppers.map((student) => (
+                      <tr key={student.id}>
+                        <td><strong>{student.name}</strong><div className="text-muted" style={{ fontSize: 11 }}>{student.id}</div></td>
+                        <td>{student.program}</td>
+                        <td>{student.percentage}%</td>
+                        <td>{student.sgpa.toFixed(2)}</td>
+                        <td><span className={`badge ${student.failed ? 'badge-danger' : 'badge-success'}`}>{student.failed ? 'Fail' : 'Pass'}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="result-insight-strip">
+                <span><strong>Max failures:</strong> {resultAnalytics.mostFailedSubject ? `${resultAnalytics.mostFailedSubject.name} (${resultAnalytics.mostFailedSubject.fail})` : '—'}</span>
+                <span><strong>Min failures:</strong> {resultAnalytics.leastFailedSubject ? `${resultAnalytics.leastFailedSubject.name} (${resultAnalytics.leastFailedSubject.fail})` : '—'}</span>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
       <div className="card">

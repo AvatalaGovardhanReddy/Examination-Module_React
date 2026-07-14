@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { data } from '../../data/seed.js';
-import { useAuthStore } from '../../store/useAuthStore.js';
 import { useBundleStore } from '../../store/useBundleStore.js';
 import { useModal } from '../../lib/ModalProvider.jsx';
 import { useTableSearch } from '../../lib/useTableSearch.js';
@@ -97,16 +96,12 @@ function historicalStudentRows(row, count = 12) {
 export default function Consolidation() {
   const navigate = useNavigate();
   const { showActionModal } = useModal();
-  const currentMode = useAuthStore((s) => s.currentMode);
   const bundles = useBundleStore((s) => s.bundles);
   const marksEntries = useBundleStore((s) => s.marksEntries);
   const [selectedExam, setSelectedExam] = useState(CONSOLIDATION_EXAM_SESSIONS[0].id);
   const [selectedSubjectCode, setSelectedSubjectCode] = useState(null);
 
-  const isAutonomous = currentMode === 'autonomous';
-  const modeAlert = isAutonomous
-    ? 'Marks Consolidation collects every mark component required for Result Processing — internal and external theory — before anything can be locked. External marks come from evaluator entry (Bundle Creation → Evaluator Assignment → Scrutiny).'
-    : 'Marks Consolidation collects every mark component required for Result Processing — internal (college-assessed) and external theory. External marks (or the final result) are imported from the university.';
+  const modeAlert = 'Marks Consolidation collects every mark component required for Result Processing — internal and external theory — before anything can be locked. External marks come from evaluator entry (Bundle Creation → Evaluator Assignment → Scrutiny).';
 
   const session = CONSOLIDATION_EXAM_SESSIONS.find((e) => e.id === selectedExam) || CONSOLIDATION_EXAM_SESSIONS[0];
 
@@ -171,18 +166,10 @@ export default function Consolidation() {
   // `??` picks whichever applies per field.
   const studentTotal = (s) => (s.total != null ? s.total.toFixed(1) : selectedRow.canTotal && s.external != null ? (selectedRow.internal + s.external).toFixed(1) : '—');
 
-  const importUniversityMarks = () => {
-    showActionModal('Import University Marks', 'Select the university external theory marks file to import and map to subjects.', {
-      icon: 'fa-file-import',
-      confirmLabel: 'Choose File',
-      confirmIcon: 'fa-upload',
-    });
-  };
-
   const validateAllMarks = () => {
     showActionModal('All Marks Validated & Locked', 'All components verified. Ready for result processing.', {
       icon: 'fa-check-circle',
-      iconColor: '#059669',
+      iconColor: 'var(--success)',
       confirmLabel: 'Proceed to Result Processing',
       confirmIcon: 'fa-arrow-right',
       onConfirm: () => navigate('/result-processing'),
@@ -219,11 +206,6 @@ export default function Consolidation() {
             </option>
           ))}
         </select>
-        {!isAutonomous && (
-          <button className="btn btn-sm" onClick={importUniversityMarks}>
-            <i className="fas fa-file-import" /> Import University Marks
-          </button>
-        )}
         <button className="btn btn-primary btn-sm" style={{ marginLeft: 'auto' }} onClick={validateAllMarks}>
           <i className="fas fa-lock" /> Validate &amp; Lock All
         </button>

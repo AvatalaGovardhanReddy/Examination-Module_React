@@ -1,6 +1,16 @@
-import { useNavigate } from 'react-router-dom';
+import { Fragment, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { data } from '../../data/seed.js';
-import { useAuthStore, MODE_INFO, CURRENT_STUDENT_ID } from '../../store/useAuthStore.js';
+import { eligibilityExams } from '../../data/eligibilityExams.js';
+import { getAllProgramShortNames, getProgramCode } from '../../data/programs.js';
+import { useAuthStore, CURRENT_STUDENT_ID } from '../../store/useAuthStore.js';
+import { useExamCreationStore } from '../../store/useExamCreationStore.js';
+import { useEligibilityStore } from '../../store/useEligibilityStore.js';
+import { useFeeStructureStore } from '../../store/useFeeStructureStore.js';
+import { useExamFormStore } from '../../store/useExamFormStore.js';
+import { useRegistrationStore } from '../../store/useRegistrationStore.js';
+import { useTimetableStore } from '../../store/useTimetableStore.js';
+import { useSeatingStore, seatingKey } from '../../store/useSeatingStore.js';
 import { useInvigilatorStore } from '../../store/useInvigilatorStore.js';
 import { useAttendanceStore } from '../../store/useAttendanceStore.js';
 import { useMalpracticeStore } from '../../store/useMalpracticeStore.js';
@@ -9,8 +19,104 @@ import { useResultStore } from '../../store/useResultStore.js';
 import { studentSemData } from '../../data/studentHistory.js';
 import { getExamResultSummary, getLiveSemIVResult } from '../../data/resultHelpers.js';
 import { attendanceKey } from '../../lib/attendance.js';
+import { effectiveEligibility } from '../../lib/eligibility.js';
+import { getRegistrationRoster } from '../../lib/registration.js';
 import { useTableSearch } from '../../lib/useTableSearch.js';
 import SearchInput from '../../components/shared/SearchInput.jsx';
+
+// Curated stops through the module's real routes — the dashboard's own
+// clickable map of the workflow, complementing WorkflowStrip's per-section view.
+const EXAM_FLOW_STAGES = [
+  { label: 'Create Exam', sub: 'Setup & configuration', icon: 'fa-plus-circle', path: '/exam-creation' },
+  { label: 'Pre-Exam', sub: 'Registration · Hall Ticket', icon: 'fa-calendar-alt', path: '/registration' },
+  { label: 'Exam Day', sub: 'Attendance · Answer Sheet', icon: 'fa-pen-alt', path: '/attendance' },
+  { label: 'Post-Exam', sub: 'Evaluation · Scrutiny', icon: 'fa-check-double', path: '/bundle' },
+  { label: 'Result', sub: 'Declaration · Marks Memo', icon: 'fa-chart-bar', path: '/result-declaration' },
+];
+
+const PROGRAM_PHASES = [
+  { key: 'exam', label: 'Exam Creation', icon: 'fa-plus-circle', route: '/exam-creation' },
+  { key: 'eligibility', label: 'Eligibility', icon: 'fa-user-check', route: '/eligibility' },
+  { key: 'fee', label: 'Fee Structure', icon: 'fa-rupee-sign', route: '/fee-structure' },
+  { key: 'form', label: 'Exam Form', icon: 'fa-file-signature', route: '/registration' },
+  { key: 'timetable', label: 'Timetable', icon: 'fa-calendar-alt', route: '/timetable' },
+  { key: 'seating', label: 'Seating Plan', icon: 'fa-chair', route: '/seating' },
+  { key: 'invigilator', label: 'Invigilator Duty', icon: 'fa-user-tie', route: '/invigilator' },
+  { key: 'examDay', label: 'Exam Day', icon: 'fa-clipboard-check', route: '/attendance' },
+  { key: 'result', label: 'Result', icon: 'fa-chart-bar', route: '/result-declaration' },
+];
+
+function phaseStatus(done, partial = false) {
+  if (done) return 'Completed';
+  if (partial) return 'In Progress';
+  return 'Pending';
+}
+
+function statusClass(status) {
+  if (status === 'Completed') return 'done';
+  if (status === 'In Progress') return 'active';
+  if (status === 'Locked') return 'locked';
+  return 'pending';
+}
+
+function summaryHasProgramResult(examLabel, program) {
+  const result = data.examResults[examLabel];
+  if (!result) return false;
+  const roster = (eligibilityExams[examLabel] || eligibilityExams['Sem IV Regular Apr 2026']).students;
+  return result.students.some((student) => roster.find((s) => s.id === student.id)?.program === program);
+}
+
+function buildProgramPhaseAnalytics({ examLabel, exam, program, overrides, criteria, feeStructure, programForms, regDeps, slots, assignments, getInvigilatorAssignments, attendanceSessions, resultDeclaredSemIV }) {
+  const examConfig = eligibilityExams[examLabel] || eligibilityExams['Sem IV Regular Apr 2026'];
+  const students = examConfig.students.filter((s) => s.program === program && (!exam?.sem || s.sem === exam.sem));
+  const eligible = students.filter((s) => effectiveEligibility(s, overrides, criteria).eligible);
+  const registered = getRegistrationRoster(examLabel, regDeps).filter((r) => r.program === program && (!exam?.sem || r.sem === exam.sem));
+  const programSlots = slots.filter((s) => s.program === program);
+  const form = Object.values(programForms).find((f) => f.program === program && (!exam?.sem || f.sem === exam.sem));
+  const feeCodes = programSlots.map((s) => s.code);
+  const pricedSubjects = feeCodes.filter((code) => (feeStructure.subjectFees || {})[code] > 0).length;
+  const seatingSlotsDone = programSlots.filter((slot) => {
+    const globalIndex = slots.indexOf(slot);
+    const map = assignments[seatingKey(examLabel, globalIndex)] || {};
+    return Object.keys(map).length > 0;
+  }).length;
+  const invigilatorDone = programSlots.filter((slot) => {
+    const idx = slots.indexOf(slot);
+    const duties = getInvigilatorAssignments(idx);
+    return duties.length && duties.every((d) => d.status === 'Confirmed' && d.facultyIds.length > 0);
+  }).length;
+  const examDayDone = programSlots.filter((slot) => data.rooms.some((room) => attendanceSessions[attendanceKey(slot.date, slot.session, room.name)]?.submitted)).length;
+  const resultDone = examLabel === 'Sem IV Regular Apr 2026' ? resultDeclaredSemIV : !!data.examResults[examLabel] && exam?.status === 'Closed';
+  const resultAvailable = !!data.examResults[examLabel];
+
+  const eligibilityGenerated = students.length > 0;
+  const resultForProgram = resultAvailable && summaryHasProgramResult(examLabel, program);
+  const phases = {
+    exam: { status: phaseStatus(!!exam), detail: exam ? `${exam.type} · ${exam.status}` : 'Exam not created' },
+    eligibility: { status: phaseStatus(eligibilityGenerated), detail: `${eligible.length}/${students.length} eligible` },
+    fee: { status: phaseStatus(feeStructure.published && pricedSubjects === feeCodes.length && feeCodes.length > 0, feeStructure.published || pricedSubjects > 0), detail: `${pricedSubjects}/${feeCodes.length || 0} subjects priced` },
+    form: { status: phaseStatus(!!form?.published, !!form), detail: form ? `${form.courses.length} course(s) · ${form.published ? 'Published' : 'Draft'}` : 'No exam form' },
+    timetable: { status: phaseStatus(programSlots.length > 0 && programSlots.every((s) => s.published !== false), programSlots.length > 0), detail: `${programSlots.length} slot(s)` },
+    seating: { status: phaseStatus(programSlots.length > 0 && seatingSlotsDone === programSlots.length, seatingSlotsDone > 0), detail: `${seatingSlotsDone}/${programSlots.length} slot(s) seated` },
+    invigilator: { status: phaseStatus(programSlots.length > 0 && invigilatorDone === programSlots.length, invigilatorDone > 0), detail: `${invigilatorDone}/${programSlots.length} duty chart(s)` },
+    examDay: { status: phaseStatus(programSlots.length > 0 && examDayDone === programSlots.length, examDayDone > 0 || exam?.status === 'Active'), detail: `${examDayDone}/${programSlots.length} session(s) submitted` },
+    result: { status: phaseStatus(resultDone && resultForProgram, resultForProgram), detail: resultDone && resultForProgram ? 'Declared' : resultForProgram ? 'Marks available' : 'Pending evaluation' },
+  };
+  const orderedPhases = {};
+  let blockedBy = null;
+  PROGRAM_PHASES.forEach((phase) => {
+    if (blockedBy) {
+      orderedPhases[phase.key] = { status: 'Locked', detail: `Complete ${blockedBy} first` };
+      return;
+    }
+    orderedPhases[phase.key] = phases[phase.key];
+    if (phases[phase.key].status !== 'Completed') blockedBy = phase.label;
+  });
+
+  const completed = PROGRAM_PHASES.filter((phase) => orderedPhases[phase.key].status === 'Completed').length;
+  const active = PROGRAM_PHASES.find((phase) => ['In Progress', 'Pending'].includes(orderedPhases[phase.key].status)) || PROGRAM_PHASES[PROGRAM_PHASES.length - 1];
+  return { program, code: getProgramCode(program), students: students.length, registered: registered.length, slots: programSlots.length, phases: orderedPhases, completed, percent: Math.round((completed / PROGRAM_PHASES.length) * 100), activePhase: active.label };
+}
 
 function QuickAction({ icon, text, sub, onClick }) {
   return (
@@ -26,9 +132,57 @@ function QuickAction({ icon, text, sub, onClick }) {
 
 function ExamBranchDashboard() {
   const navigate = useNavigate();
-  const currentMode = useAuthStore((s) => s.currentMode);
+  const [selectedProgram, setSelectedProgram] = useState('All Programs');
+  const currentExamLabel = useAuthStore((s) => s.currentExamLabel);
+  const recentExams = useExamCreationStore((s) => s.recentExams);
+  const overrides = useEligibilityStore((s) => s.overrides);
+  const criteria = useEligibilityStore((s) => s.criteria);
+  const feeStructure = useFeeStructureStore((s) => s.getStructure(currentExamLabel));
+  const programForms = useExamFormStore((s) => s.programForms);
+  const feePayments = useRegistrationStore((s) => s.feePayments);
+  const approvals = useRegistrationStore((s) => s.approvals);
+  const subjectSelections = useRegistrationStore((s) => s.subjectSelections);
+  const confirmations = useRegistrationStore((s) => s.confirmations);
+  const slotsByExam = useTimetableStore((s) => s.slotsByExam);
+  const seatingAssignments = useSeatingStore((s) => s.assignments);
+  const getInvigilatorAssignments = useInvigilatorStore((s) => s.getAssignments);
+  const attendanceSessions = useAttendanceStore((s) => s.sessions);
+  const resultDeclaredSemIV = useResultStore((s) => s.resultDeclaredSemIV);
+  const exam = recentExams.find((e) => e.label === currentExamLabel) || recentExams[0];
+  const examLabel = exam?.label || currentExamLabel;
+  const slots = slotsByExam[examLabel] || [];
   const summary = getExamResultSummary('Sem IV Regular Apr 2026');
-  const m = MODE_INFO[currentMode];
+  const regDeps = { eligibilityOverrides: overrides, feePayments, approvals, subjectSelections, confirmations, feeStructure };
+  const programs = getAllProgramShortNames().filter((program) => {
+    const rosterHasProgram = (eligibilityExams[examLabel] || eligibilityExams['Sem IV Regular Apr 2026']).students.some((s) => s.program === program);
+    const timetableHasProgram = slots.some((s) => s.program === program);
+    return rosterHasProgram || timetableHasProgram;
+  });
+  const analyticsRows = programs.map((program) =>
+    buildProgramPhaseAnalytics({
+      examLabel,
+      exam,
+      program,
+      overrides,
+      criteria,
+      feeStructure,
+      programForms,
+      regDeps,
+      slots,
+      assignments: seatingAssignments,
+      getInvigilatorAssignments,
+      attendanceSessions,
+      resultDeclaredSemIV,
+    }),
+  );
+  const visibleAnalyticsRows = selectedProgram === 'All Programs' ? analyticsRows : analyticsRows.filter((row) => row.program === selectedProgram);
+  const selectedAnalytics = visibleAnalyticsRows[0] || analyticsRows[0];
+  const avgProgress = analyticsRows.length ? Math.round(analyticsRows.reduce((sum, row) => sum + row.percent, 0) / analyticsRows.length) : 0;
+  const phaseBuckets = PROGRAM_PHASES.map((phase) => ({
+    label: phase.label,
+    icon: phase.icon,
+    count: analyticsRows.filter((row) => row.activePhase === phase.label).length,
+  })).filter((phase) => phase.count > 0);
 
   return (
     <div className="page-content">
@@ -37,7 +191,7 @@ function ExamBranchDashboard() {
           <i className="fas fa-check-circle" /> Pre-Exam
         </div>
         <div className="phase active">
-          <i className="fas fa-spinner" /> In-Exam
+          <i className="fas fa-spinner" /> Exam Day
         </div>
         <div className="phase">
           <i className="fas fa-hourglass-half" /> Post-Exam
@@ -74,7 +228,132 @@ function ExamBranchDashboard() {
           </div>
           <div className="label">Result Status</div>
           <div className="value">Pending</div>
-          <div className="sub">In-Exam phase</div>
+          <div className="sub">Exam Day phase</div>
+        </div>
+      </div>
+      <div className="program-phase-dashboard">
+        <div className="program-phase-header">
+          <div>
+            <h3><i className="fas fa-project-diagram" /> Program Phase Analytics</h3>
+            <p>Track every program across exam creation, eligibility, fees, forms, timetable, seating, invigilation, exam day, and result stages.</p>
+          </div>
+          <div className="flex gap-2" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+            <select className="form-control" value={selectedProgram} onChange={(e) => setSelectedProgram(e.target.value)}>
+              <option>All Programs</option>
+              {programs.map((program) => (
+                <option key={program}>{program}</option>
+              ))}
+            </select>
+            <span className="chip"><i className="fas fa-calendar-check" /> {examLabel}</span>
+          </div>
+        </div>
+        <div className="program-phase-summary">
+          <div className="program-progress-card">
+            <div>
+              <span>Overall Program Progress</span>
+              <strong>{avgProgress}%</strong>
+              <small>{analyticsRows.length} program(s) tracked for this exam</small>
+            </div>
+            <div className="program-progress-ring" style={{ background: `conic-gradient(var(--success) 0 ${avgProgress}%, var(--border) ${avgProgress}% 100%)` }}>
+              <span>{avgProgress}%</span>
+            </div>
+          </div>
+          {selectedAnalytics && (
+            <div className="program-current-card">
+              <span>Current Focus</span>
+              <strong>{selectedProgram === 'All Programs' ? 'All Programs' : selectedAnalytics.program}</strong>
+              <small>{selectedProgram === 'All Programs' ? `${visibleAnalyticsRows.length} programs visible` : `${selectedAnalytics.activePhase} · ${selectedAnalytics.percent}% complete`}</small>
+            </div>
+          )}
+          <div className="program-current-card">
+            <span>Registered Students</span>
+            <strong>{visibleAnalyticsRows.reduce((sum, row) => sum + row.registered, 0)}</strong>
+            <small>Across selected program scope</small>
+          </div>
+          <div className="program-current-card">
+            <span>Timetable Slots</span>
+            <strong>{visibleAnalyticsRows.reduce((sum, row) => sum + row.slots, 0)}</strong>
+            <small>Program-wise scheduled papers</small>
+          </div>
+        </div>
+        <div className="program-phase-buckets">
+          {phaseBuckets.map((phase) => (
+            <div key={phase.label} className="program-phase-bucket">
+              <i className={`fas ${phase.icon}`} />
+              <div>
+                <strong>{phase.count}</strong>
+                <span>{phase.label}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+        {selectedAnalytics && selectedProgram !== 'All Programs' && (
+          <div className="program-phase-cards">
+            {PROGRAM_PHASES.map((phase) => {
+              const info = selectedAnalytics.phases[phase.key];
+              const locked = info.status === 'Locked';
+              return (
+                <Link key={phase.key} to={phase.route} className={`program-phase-card ${statusClass(info.status)}`} onClick={(e) => locked && e.preventDefault()} aria-disabled={locked}>
+                  <i className={`fas ${phase.icon}`} />
+                  <div>
+                    <strong>{phase.label}</strong>
+                    <span>{info.status}</span>
+                    <small>{info.detail}</small>
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        )}
+        <div className="card">
+          <div className="card-header">
+            <h3><i className="fas fa-table" /> Program Wise Phase Matrix</h3>
+          </div>
+          <div className="card-body">
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Program</th>
+                    <th>Students</th>
+                    <th>Registered</th>
+                    <th>Progress</th>
+                    {PROGRAM_PHASES.map((phase) => (
+                      <th key={phase.key}>{phase.label}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleAnalyticsRows.map((row) => (
+                    <tr key={row.program}>
+                      <td>
+                        <strong>{row.program}</strong>
+                        <div className="text-muted" style={{ fontSize: 11 }}>{row.code || '—'}</div>
+                      </td>
+                      <td>{row.students}</td>
+                      <td>{row.registered}</td>
+                      <td>
+                        <div className="program-mini-progress">
+                          <span style={{ width: `${row.percent}%` }} />
+                        </div>
+                        <div className="text-muted" style={{ fontSize: 11 }}>{row.percent}% · {row.activePhase}</div>
+                      </td>
+                      {PROGRAM_PHASES.map((phase) => {
+                        const info = row.phases[phase.key];
+                        return (
+                          <td key={phase.key}>
+                            <span className={`phase-pill ${statusClass(info.status)}`} title={info.detail}>
+                              {info.status}
+                            </span>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
       </div>
       <div className="flex gap-4" style={{ flexWrap: 'wrap' }}>
@@ -120,7 +399,7 @@ function ExamBranchDashboard() {
               </div>
               <div className="timeline-item active">
                 <div className="time-label">In Progress</div>
-                <h4>In-Exam Activities</h4>
+                <h4>Exam Day Activities</h4>
                 <p>Attendance &amp; Answer Sheet</p>
               </div>
               <div className="timeline-item">
@@ -139,22 +418,23 @@ function ExamBranchDashboard() {
           </h3>
         </div>
         <div className="card-body">
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center', padding: '12px 0' }}>
-            {[
-              ['Create Exam', '#059669'],
-              ['Pre-Exam', '#059669'],
-              ['In-Exam', '#2563eb'],
-              ['Post-Exam', '#d97706'],
-              ['Result', '#7c3aed'],
-            ].map(([label, color], i, arr) => (
-              <div key={label} style={{ textAlign: 'center', padding: 8 }}>
-                <div style={{ background: color, color: '#fff', padding: '8px 14px', borderRadius: 6, fontSize: 12, fontWeight: 600 }}>{label}</div>
-                {i < arr.length - 1 && <div style={{ fontSize: 18, color: '#94a3b8', margin: '4px 0' }}>↓</div>}
-              </div>
+          <div className="pipeline">
+            {EXAM_FLOW_STAGES.map((stage, i) => (
+              <Fragment key={stage.label}>
+                <Link to={stage.path} className="pipeline-stage">
+                  <div className="pipeline-stage-dot">
+                    <i className={`fas ${stage.icon}`} />
+                  </div>
+                  <div className="pipeline-stage-label">{stage.label}</div>
+                  <div className="pipeline-stage-sub">{stage.sub}</div>
+                </Link>
+                {i < EXAM_FLOW_STAGES.length - 1 && (
+                  <div className="pipeline-arrow">
+                    <i className="fas fa-arrow-right" />
+                  </div>
+                )}
+              </Fragment>
             ))}
-          </div>
-          <div className="alert alert-info mt-2">
-            <i className="fas fa-info-circle" /> Current Mode: <strong>{m.label}</strong> — {m.desc}. Switch mode via Exam Control Mode on the Exam Creation page.
           </div>
         </div>
       </div>

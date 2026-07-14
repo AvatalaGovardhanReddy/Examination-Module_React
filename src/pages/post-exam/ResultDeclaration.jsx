@@ -1,24 +1,19 @@
-import { useAuthStore } from '../../store/useAuthStore.js';
 import { useResultStore, RESULT_EXAM_SESSIONS } from '../../store/useResultStore.js';
 import { useModal } from '../../lib/ModalProvider.jsx';
 import { getExamResultSummary } from '../../data/resultHelpers.js';
 
 export default function ResultDeclaration() {
   const { openModal, closeModal } = useModal();
-  const currentMode = useAuthStore((s) => s.currentMode);
   const selectedResultExam = useResultStore((s) => s.selectedResultExam);
   const changeResultExam = useResultStore((s) => s.changeResultExam);
   const resultDeclaredSemIV = useResultStore((s) => s.resultDeclaredSemIV);
   const publishResult = useResultStore((s) => s.publishResult);
 
   const session = RESULT_EXAM_SESSIONS.find((e) => e.id === selectedResultExam) || RESULT_EXAM_SESSIONS[0];
-  const isAffiliated = currentMode === 'affiliated';
-  const modeAlert = !session.live ? `${selectedResultExam} — already declared and published to the student portal.` : isAffiliated ? 'Imported university result is locked and ready for publication.' : 'Result frozen and ready for declaration.';
+  const modeAlert = !session.live ? `${selectedResultExam} — already declared and published to the student portal.` : 'Result frozen and ready for declaration.';
   const publishHint = !session.live
     ? 'This result has already been published to the student portal and notifications were already sent.'
-    : isAffiliated
-      ? 'Result has been locked. Click "Publish Result" to make the university result available to students via the student portal.'
-      : 'Result has been frozen. Click "Publish Result" to make it available to students via the student portal. Notifications will be sent after declaration.';
+    : 'Result has been frozen. Click "Publish Result" to make it available to students via the student portal. Notifications will be sent after declaration.';
   const summary = getExamResultSummary(selectedResultExam);
 
   const isPublished = !session.live || resultDeclaredSemIV;
@@ -30,7 +25,7 @@ export default function ResultDeclaration() {
     const body = (
       <>
         <div className="text-center" style={{ padding: '8px 0 16px' }}>
-          <i className="fas fa-check-circle" style={{ fontSize: 40, color: '#059669' }} />
+          <i className="fas fa-check-circle" style={{ fontSize: 40, color: 'var(--success)' }} />
           <h3 style={{ marginTop: 12 }}>Results are now live on the student portal.</h3>
           <p className="text-muted" style={{ marginTop: 4 }}>
             Notifications sent to all students.

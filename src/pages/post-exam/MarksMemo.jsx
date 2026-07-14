@@ -1,4 +1,3 @@
-import { useAuthStore } from '../../store/useAuthStore.js';
 import { useMarksMemoStore, MEMO_EXAMS, memoExamKey } from '../../store/useMarksMemoStore.js';
 import { useModal } from '../../lib/ModalProvider.jsx';
 import { useToast } from '../../lib/ToastProvider.jsx';
@@ -19,19 +18,12 @@ function studentMemoInfo(exam, examLabel, st, idx) {
 export default function MarksMemo() {
   const { openModal, closeModal } = useModal();
   const { showToast } = useToast();
-  const currentMode = useAuthStore((s) => s.currentMode);
   const selectedMemoExam = useMarksMemoStore((s) => s.selectedMemoExam);
   const memosGenerated = useMarksMemoStore((s) => s.memosGenerated);
   const changeMemoExam = useMarksMemoStore((s) => s.changeMemoExam);
   const recordMemo = useMarksMemoStore((s) => s.recordMemo);
 
-  const isAutonomous = currentMode === 'autonomous';
-  const isAffiliated = currentMode === 'affiliated';
-  const modeAlert = isAutonomous
-    ? 'Generate official marks memos / grade cards with memo number, QR code, digital signature.'
-    : isAffiliated
-      ? 'Upload the university-issued marks memo and map it to students.'
-      : 'Generate memos in ERP for internal/practical exams; upload the university memo for external subjects.';
+  const modeAlert = 'Generate official marks memos / grade cards with memo number, QR code, digital signature.';
   const exam = MEMO_EXAMS[selectedMemoExam] || MEMO_EXAMS['Sem IV Regular Apr 2026'];
 
   const memoRows = exam.students.map((st, idx) => ({ st, idx, ...studentMemoInfo(exam, selectedMemoExam, st, idx), generated: !!memosGenerated[memoExamKey(selectedMemoExam, st.id)] }));
@@ -305,27 +297,9 @@ export default function MarksMemo() {
             </option>
           ))}
         </select>
-        {!isAffiliated && (
-          <button className="btn btn-primary btn-sm" onClick={openGenerateAllMemosModal}>
-            <i className="fas fa-magic" /> Generate All Memos
-          </button>
-        )}
-        {!isAutonomous && (
-          <button
-            className={`btn ${isAffiliated ? 'btn-primary' : ''} btn-sm`}
-            onClick={() =>
-              openModal(
-                'Upload University Memo',
-                <p>Select the university-issued marks memo file to upload and map to students.</p>,
-                <button className="btn btn-primary" onClick={closeModal}>
-                  Choose File
-                </button>,
-              )
-            }
-          >
-            <i className="fas fa-upload" /> Upload University Memo
-          </button>
-        )}
+        <button className="btn btn-primary btn-sm" onClick={openGenerateAllMemosModal}>
+          <i className="fas fa-magic" /> Generate All Memos
+        </button>
         <button className="btn btn-sm" style={{ marginLeft: 'auto' }} onClick={openPublishMemosModal}>
           <i className="fas fa-check" /> Publish to Portal
         </button>

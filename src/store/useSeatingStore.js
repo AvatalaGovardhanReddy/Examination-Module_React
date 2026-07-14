@@ -25,39 +25,33 @@ export function getSeatingRoster(slot, examLabel, regDeps) {
   return getRegistrationRoster(examLabel, regDeps).filter((r) => r.subjectCodes.includes(slot.code) && (!subjectProgram || r.program === subjectProgram) && (!subjectSem || r.sem === subjectSem));
 }
 
+// Lowest unoccupied 1-based seat position in `room`, given the seat
+// positions already taken there (from other students' assignment entries).
+function nextFreeSeatPos(assignMap, roomName, capacity, excludeStudentId) {
+  const taken = new Set(
+    Object.entries(assignMap)
+      .filter(([id, a]) => id !== excludeStudentId && a.room === roomName)
+      .map(([, a]) => a.seatPos),
+  );
+  for (let pos = 1; pos <= capacity; pos++) {
+    if (!taken.has(pos)) return pos;
+  }
+  return null;
+}
+
 export const useSeatingStore = create((set, get) => ({
   selectedSlotIndex: 0,
-  manualMode: false,
-  selectedIds: new Set(),
-  // Per exam+slot room assignment, keyed by seatingKey(). Populated lazily
-  // (auto-filled by capacity order) the first time a slot is opened, then
-  // mutated in place by manual drag/drop, checkbox bulk-move, and bulk
-  // upload — so switching slots or exams never bleeds one session's seating
-  // into another's.
+  // Per exam+slot room+seat assignment, keyed by seatingKey(). Each entry is
+  // { room, seatPos } — seatPos is the 1-based physical seat position within
+  // that room (distinct from the hall-ticket-style roster seat number
+  // computeSeatNumbers produces). Populated lazily (auto-filled by capacity
+  // order) the first time a slot is opened, then mutated in place by the
+  // interactive seat map, bulk drag/move, and bulk upload — so switching
+  // slots or exams never bleeds one session's seating into another's.
   assignments: {},
 
   changeSlot(index) {
-    set({ selectedSlotIndex: index, manualMode: false, selectedIds: new Set() });
-  },
-  toggleManualMode() {
-    set((state) => ({ manualMode: !state.manualMode, selectedIds: new Set() }));
-  },
-  toggleSelect(id) {
-    set((state) => {
-      const next = new Set(state.selectedIds);
-      next.has(id) ? next.delete(id) : next.add(id);
-      return { selectedIds: next };
-    });
-  },
-  toggleSelectAll(ids, checked) {
-    set((state) => {
-      const next = new Set(state.selectedIds);
-      ids.forEach((id) => (checked ? next.add(id) : next.delete(id)));
-      return { selectedIds: next };
-    });
-  },
-  clearSelection() {
-    set({ selectedIds: new Set() });
+    set({ selectedSlotIndex: index });
   },
 
   // Rooms already hosting at least one student from a DIFFERENT slot running
@@ -74,8 +68,8 @@ export const useSeatingStore = create((set, get) => ({
         const map = assignments[seatingKey(examLabel, i)];
         if (!map) return;
         const subject = slots[i].subject;
-        Object.values(map).forEach((roomName) => {
-          if (!busy.has(roomName)) busy.set(roomName, subject);
+        Object.values(map).forEach(({ room }) => {
+          if (!busy.has(room)) busy.set(room, subject);
         });
       });
     return busy;
@@ -100,7 +94,7 @@ export const useSeatingStore = create((set, get) => ({
         used = 0;
       }
       if (roomIdx >= availableRooms.length) break;
-      map[s.id] = availableRooms[roomIdx].name;
+      map[s.id] = { room: availableRooms[roomIdx].name, seatPos: used + 1 };
       used++;
     }
     return map;
@@ -121,11 +115,41 @@ export const useSeatingStore = create((set, get) => ({
     set((state) => ({ assignments: { ...state.assignments, [seatingKey(examLabel, slotIndex)]: map } }));
   },
 
+  // Seats only currently-unassigned students into the next available seats,
+  // preserving every manual placement already made for this session.
+  autoAllocateRemaining(slot, examLabel, slotIndex, slots, regDeps) {
+    const roster = getSeatingRoster(slot, examLabel, regDeps);
+    const seatNumbers = computeSeatNumbers(roster, examLabel);
+    const key = seatingKey(examLabel, slotIndex);
+    const assignMap = { ...get().ensureSeatingAssignment(slot, slotIndex, examLabel, slots, regDeps) };
+    const busyRooms = get().getRoomsBusyElsewhere(slots, slotIndex, examLabel);
+    const availableRooms = data.rooms.filter((r) => !busyRooms.has(r.name));
+    const unassigned = roster
+      .filter((s) => !assignMap[s.id])
+      .sort((a, b) => (seatNumbers[a.id] || '').localeCompare(seatNumbers[b.id] || '', undefined, { numeric: true }));
+    let placed = 0;
+    let skipped = 0;
+
+    unassigned.forEach((student) => {
+      const room = availableRooms.find((r) => nextFreeSeatPos(assignMap, r.name, r.capacity, student.id) != null);
+      if (!room) {
+        skipped++;
+        return;
+      }
+      assignMap[student.id] = { room: room.name, seatPos: nextFreeSeatPos(assignMap, room.name, room.capacity, student.id) };
+      placed++;
+    });
+
+    set((state) => ({ assignments: { ...state.assignments, [key]: assignMap } }));
+    return { placed, skipped };
+  },
+
   // Places as many of the given student IDs into roomName as its remaining
-  // capacity allows (already-seated IDs are left alone); anyone who doesn't
-  // fit is reported back as skipped rather than silently dropped. A room a
-  // simultaneous, different-program exam already occupies is refused
-  // outright (busyWith names that exam).
+  // capacity allows (already-seated IDs are left alone, and get their own
+  // next free seat position); anyone who doesn't fit is reported back as
+  // skipped rather than silently dropped. A room a simultaneous,
+  // different-program exam already occupies is refused outright (busyWith
+  // names that exam).
   assignStudentsToRoom(slot, slotIndex, examLabel, slots, studentIds, roomName, regDeps) {
     const room = data.rooms.find((r) => r.name === roomName);
     if (!room) return { placed: 0, skipped: studentIds.length };
@@ -133,21 +157,38 @@ export const useSeatingStore = create((set, get) => ({
     if (busyRooms.has(roomName)) return { placed: 0, skipped: studentIds.length, busyWith: busyRooms.get(roomName) };
     const key = seatingKey(examLabel, slotIndex);
     const assignMap = { ...get().ensureSeatingAssignment(slot, slotIndex, examLabel, slots, regDeps) };
-    let freeSeats = room.capacity - Object.values(assignMap).filter((r) => r === roomName).length;
     let placed = 0,
       skipped = 0;
     studentIds.forEach((id) => {
-      if (assignMap[id] === roomName) return;
-      if (freeSeats <= 0) {
+      if (assignMap[id]?.room === roomName) return;
+      const seatPos = nextFreeSeatPos(assignMap, roomName, room.capacity, id);
+      if (seatPos == null) {
         skipped++;
         return;
       }
-      assignMap[id] = roomName;
-      freeSeats--;
+      assignMap[id] = { room: roomName, seatPos };
       placed++;
     });
     set((state) => ({ assignments: { ...state.assignments, [key]: assignMap } }));
     return { placed, skipped };
+  },
+
+  // The interactive seat map's own action — assigns exactly one student to
+  // exactly one clicked seat position (used when a specific empty tile is
+  // clicked and a student is picked/armed for it). Fails gracefully if that
+  // seat has been taken in the meantime.
+  assignStudentToSeat(slot, slotIndex, examLabel, slots, studentId, roomName, seatPos, regDeps) {
+    const room = data.rooms.find((r) => r.name === roomName);
+    if (!room) return { ok: false };
+    const busyRooms = get().getRoomsBusyElsewhere(slots, slotIndex, examLabel);
+    if (busyRooms.has(roomName)) return { ok: false, busyWith: busyRooms.get(roomName) };
+    const key = seatingKey(examLabel, slotIndex);
+    const assignMap = { ...get().ensureSeatingAssignment(slot, slotIndex, examLabel, slots, regDeps) };
+    const occupant = Object.entries(assignMap).find(([id, a]) => id !== studentId && a.room === roomName && a.seatPos === seatPos);
+    if (occupant) return { ok: false, occupiedBy: occupant[0] };
+    assignMap[studentId] = { room: roomName, seatPos };
+    set((state) => ({ assignments: { ...state.assignments, [key]: assignMap } }));
+    return { ok: true };
   },
 
   unassignSeat(slot, slotIndex, examLabel, slots, studentId, regDeps) {
@@ -157,26 +198,26 @@ export const useSeatingStore = create((set, get) => ({
     set((state) => ({ assignments: { ...state.assignments, [key]: assignMap } }));
   },
 
-  // Every room's occupants (with stable, Hall-Ticket-matching seat numbers)
-  // plus whoever from the roster isn't seated anywhere yet. Rooms already
-  // claimed by a simultaneous, different-program exam are flagged via
-  // busyWith so the UI can show them as unavailable instead of "Unused".
-  // Pure read — does NOT lazily seed the assignment map (that would mutate
-  // state during render, which React disallows); callers must ensure the
-  // slot's assignment exists first, e.g. via an effect calling
-  // ensureSeatingAssignment on slot/exam change.
+  // Every room's occupants (with stable, Hall-Ticket-matching seat numbers
+  // AND their physical roomSeatNo position) plus whoever from the roster
+  // isn't seated anywhere yet. Rooms already claimed by a simultaneous,
+  // different-program exam are flagged via busyWith so the UI can show them
+  // as unavailable instead of "Unused". Pure read — does NOT lazily seed the
+  // assignment map (that would mutate state during render, which React
+  // disallows); callers must ensure the slot's assignment exists first, e.g.
+  // via an effect calling ensureSeatingAssignment on slot/exam change.
   computeSeatingAllocation(slot, slotIndex, examLabel, slots, regDeps) {
     const roster = getSeatingRoster(slot, examLabel, regDeps);
     const seatNumbers = computeSeatNumbers(roster, examLabel);
     const assignMap = get().assignments[seatingKey(examLabel, slotIndex)] || {};
     const busyRooms = get().getRoomsBusyElsewhere(slots, slotIndex, examLabel);
-    const withSeatNo = (s) => ({ id: s.id, name: s.name, program: s.program, seatNo: seatNumbers[s.id] });
+    const withSeatNo = (s, roomSeatNo) => ({ id: s.id, name: s.name, program: s.program, seatNo: seatNumbers[s.id], roomSeatNo });
     const byId = new Map(roster.map((s) => [s.id, s]));
     const rows = data.rooms.map((r) => {
-      const occupants = Object.keys(assignMap)
-        .filter((id) => assignMap[id] === r.name && byId.has(id))
-        .map((id) => withSeatNo(byId.get(id)))
-        .sort((a, b) => (a.seatNo || '').localeCompare(b.seatNo || '', undefined, { numeric: true }));
+      const occupants = Object.entries(assignMap)
+        .filter(([id, a]) => a.room === r.name && byId.has(id))
+        .map(([id, a]) => withSeatNo(byId.get(id), a.seatPos))
+        .sort((a, b) => a.roomSeatNo - b.roomSeatNo);
       const allocated = occupants.length;
       const available = r.capacity - allocated;
       const status = allocated === 0 ? 'Unused' : available <= 0 ? 'Full' : 'Partial';
@@ -184,7 +225,7 @@ export const useSeatingStore = create((set, get) => ({
     });
     const unassigned = roster
       .filter((s) => !assignMap[s.id])
-      .map(withSeatNo)
+      .map((s) => withSeatNo(s, null))
       .sort((a, b) => (a.seatNo || '').localeCompare(b.seatNo || '', undefined, { numeric: true }));
     const totalCapacity = data.rooms.reduce((sum, r) => sum + r.capacity, 0);
     return { roster, rows, unassigned, totalCapacity, totalAllocated: roster.length - unassigned.length };

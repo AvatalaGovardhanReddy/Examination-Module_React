@@ -81,19 +81,6 @@ export const useRegistrationStore = create((set) => ({
     });
     return count;
   },
-
-  // Simulates a university-approved list import: maps and approves EVERY
-  // roster entry regardless of fee status — an intentional difference from
-  // approveAll (Affiliated mode bypasses the fee gate here).
-  importUniversityList(roster, examLabel) {
-    set((state) => {
-      const approvals = { ...state.approvals };
-      roster.forEach((r) => {
-        approvals[registrationKey(r.id, examLabel)] = 'Approved';
-      });
-      return { approvals };
-    });
-  },
 }));
 
 // Switching exams resets the subject filter (approvals/feePayments are

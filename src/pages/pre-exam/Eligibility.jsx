@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { eligibilityExams } from '../../data/eligibilityExams.js';
+import { getStudentSubjects } from '../../data/registrationSubjects.js';
 import { getAllProgramShortNames, getAllSemesterCodes, getProgramCode } from '../../data/programs.js';
 import { computeEligibility, effectiveEligibility } from '../../lib/eligibility.js';
 import { downloadHtmlDocument } from '../../lib/downloadHtmlDocument.js';
@@ -14,23 +16,73 @@ function getEligibilityExamConfig(currentExamLabel) {
   return eligibilityExams[currentExamLabel] || eligibilityExams['Sem IV Regular Apr 2026'];
 }
 
+// Opens inline inside the "Set Eligibility Criteria" modal — own draft
+// state, saved back to useEligibilityStore only on submit.
+function CriteriaForm({ criteria, onSave }) {
+  const { closeModal } = useModal();
+  const [minAttendance, setMinAttendance] = useState(criteria.minAttendance);
+  const [blockDetained, setBlockDetained] = useState(criteria.blockDetained);
+  const [blockFeePending, setBlockFeePending] = useState(criteria.blockFeePending);
+  const [blockInactive, setBlockInactive] = useState(criteria.blockInactive);
+
+  const handleSave = () => {
+    const value = Math.min(100, Math.max(0, Number(minAttendance) || 0));
+    closeModal();
+    onSave({ minAttendance: value, blockDetained, blockFeePending, blockInactive });
+  };
+
+  return (
+    <>
+      <div className="form-group">
+        <label>Minimum Attendance %</label>
+        <input type="number" min="0" max="100" className="form-control" value={minAttendance} onChange={(e) => setMinAttendance(e.target.value)} />
+        <div className="hint">Students below this attendance are marked Not Eligible.</div>
+      </div>
+      <div className="form-group">
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 500 }}>
+          <input type="checkbox" checked={blockDetained} onChange={(e) => setBlockDetained(e.target.checked)} /> Block Detained students
+        </label>
+      </div>
+      <div className="form-group">
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 500 }}>
+          <input type="checkbox" checked={blockFeePending} onChange={(e) => setBlockFeePending(e.target.checked)} /> Block students with Fee Pending
+        </label>
+      </div>
+      <div className="form-group" style={{ marginBottom: 0 }}>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 500 }}>
+          <input type="checkbox" checked={blockInactive} onChange={(e) => setBlockInactive(e.target.checked)} /> Block Inactive students
+        </label>
+      </div>
+      <div className="modal-footer-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
+        <button className="btn" onClick={closeModal}>
+          Cancel
+        </button>
+        <button className="btn btn-primary" onClick={handleSave}>
+          <i className="fas fa-check" /> Save Criteria
+        </button>
+      </div>
+    </>
+  );
+}
+
 export default function Eligibility() {
   const navigate = useNavigate();
   const { openModal, closeModal, showActionModal } = useModal();
   const { showToast } = useToast();
   const currentExamLabel = useAuthStore((s) => s.currentExamLabel);
-  const currentMode = useAuthStore((s) => s.currentMode);
   const openExam = useAuthStore((s) => s.openExam);
 
   const overrides = useEligibilityStore((s) => s.overrides);
   const approved = useEligibilityStore((s) => s.approved);
   const programFilter = useEligibilityStore((s) => s.programFilter);
   const semFilter = useEligibilityStore((s) => s.semFilter);
+  const criteria = useEligibilityStore((s) => s.criteria);
   const setOverride = useEligibilityStore((s) => s.setOverride);
   const regenerate = useEligibilityStore((s) => s.regenerate);
   const approve = useEligibilityStore((s) => s.approve);
   const setProgramFilter = useEligibilityStore((s) => s.setProgramFilter);
   const setSemFilter = useEligibilityStore((s) => s.setSemFilter);
+  const setCriteria = useEligibilityStore((s) => s.setCriteria);
 
   const students = getEligibilityExamConfig(currentExamLabel).students;
   const programChoices = getAllProgramShortNames();
@@ -39,13 +91,24 @@ export default function Eligibility() {
   const filteredByProgramSem = students.filter((s) => (!programFilter || s.program === programFilter) && (!semFilter || s.sem === semFilter));
   const { query, setQuery, filtered: displayStudents } = useTableSearch(filteredByProgramSem, (s) => `${s.id} ${s.name} ${s.program} ${s.sem} ${s.status}`);
 
-  const eligibleCount = students.filter((s) => effectiveEligibility(s, overrides).eligible).length;
+  const eligibleCount = students.filter((s) => effectiveEligibility(s, overrides, criteria).eligible).length;
   const notEligibleCount = students.length - eligibleCount;
+  const lowAttendanceCount = students.filter((s) => s.attendance < criteria.minAttendance).length;
+  const detainedCount = students.filter((s) => s.status === 'Detained').length;
+  const outstandingCount = students.filter((s) => s.feeStatus === 'Pending').length;
+  const summaryCards = [
+    { label: 'Total Students', value: students.length, sub: currentExamLabel, icon: 'fa-users', tone: 'info' },
+    { label: 'Eligible Students', value: eligibleCount, sub: 'Cleared for exam form', icon: 'fa-check-circle', tone: 'success' },
+    { label: 'Not Eligible Students', value: notEligibleCount, sub: 'Blocked by current criteria', icon: 'fa-times-circle', tone: 'danger' },
+    { label: 'Lack of Attendance', value: lowAttendanceCount, sub: `Below ${criteria.minAttendance}% attendance`, icon: 'fa-user-clock', tone: 'warning' },
+    { label: 'Detained Students', value: detainedCount, sub: 'Academic detention status', icon: 'fa-user-lock', tone: 'danger' },
+    { label: 'Outstanding Students', value: outstandingCount, sub: 'Fee pending students', icon: 'fa-file-invoice-dollar', tone: 'warning' },
+  ];
 
   const downloadEligibilityReport = (kind) => {
     const rows = students
       .map((s) => {
-        const { eligible, reasons, overridden } = effectiveEligibility(s, overrides);
+        const { eligible, reasons, overridden } = effectiveEligibility(s, overrides, criteria);
         return `<tr><td>${s.id}</td><td>${s.name}</td><td>${s.program}</td><td>${getProgramCode(s.program) || '—'}</td><td>${s.sem}</td><td>${s.status}</td><td>${eligible ? 'Eligible' : 'Not Eligible'}${overridden ? ' (manual override)' : ''}</td><td>${reasons.length ? reasons.join(', ') : '—'}</td></tr>`;
       })
       .join('');
@@ -79,6 +142,64 @@ ${rows}
     });
   };
 
+  const openCriteriaModal = () => {
+    openModal(
+      'Set Eligibility Criteria',
+      <CriteriaForm
+        criteria={criteria}
+        onSave={(next) => {
+          setCriteria(next);
+          showToast('Eligibility criteria updated — list recalculated');
+        }}
+      />,
+      <></>,
+    );
+  };
+
+  const viewStudentModal = (s) => {
+    const { eligible, reasons, overridden } = effectiveEligibility(s, overrides, criteria);
+    const statusBadge = s.status === 'Active' ? 'badge-success' : s.status === 'Inactive' ? 'badge-neutral' : 'badge-danger';
+    const subjects = getStudentSubjects(currentExamLabel, s);
+    openModal(
+      `${s.name} (${s.id})`,
+      <>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <tbody>
+            <tr><td style={{ fontWeight: 600, padding: '6px 0', width: 160 }}>Student ID</td><td>{s.id}</td></tr>
+            <tr><td style={{ fontWeight: 600, padding: '6px 0' }}>Name</td><td>{s.name}</td></tr>
+            <tr><td style={{ fontWeight: 600, padding: '6px 0' }}>Program</td><td>{s.program}</td></tr>
+            <tr><td style={{ fontWeight: 600, padding: '6px 0' }}>Program Code</td><td>{getProgramCode(s.program) || '—'}</td></tr>
+            <tr><td style={{ fontWeight: 600, padding: '6px 0' }}>Semester</td><td>{s.sem}</td></tr>
+            <tr><td style={{ fontWeight: 600, padding: '6px 0' }}>Status</td><td><span className={`badge ${statusBadge}`}>{s.status}</span></td></tr>
+            <tr><td style={{ fontWeight: 600, padding: '6px 0' }}>Attendance</td><td>{s.attendance}%</td></tr>
+            <tr><td style={{ fontWeight: 600, padding: '6px 0' }}>Fee Status</td><td>{s.feeStatus}</td></tr>
+            <tr>
+              <td style={{ fontWeight: 600, padding: '6px 0' }}>Eligibility</td>
+              <td>
+                <span className={`badge ${eligible ? 'badge-success' : 'badge-danger'}`}>{eligible ? 'Eligible' : 'Not Eligible'}</span>
+                {reasons.length > 0 && <div className="text-muted" style={{ fontSize: 11, marginTop: 4 }}>{reasons.join(', ')}</div>}
+                {overridden && <div className="text-muted" style={{ fontSize: 10, fontStyle: 'italic', marginTop: 2 }}>Manually overridden</div>}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <div style={{ marginTop: 16 }}>
+          <div style={{ fontWeight: 600, marginBottom: 8 }}>Subjects to Appear</div>
+          <div className="flex gap-2" style={{ flexWrap: 'wrap' }}>
+            {subjects.map((sub) => (
+              <span key={sub.code || sub.name} className="chip">
+                {sub.name}{sub.code ? ` (${sub.code})` : ''}
+              </span>
+            ))}
+          </div>
+        </div>
+      </>,
+      <button className="btn" onClick={closeModal}>
+        Close
+      </button>,
+    );
+  };
+
   const approveEligibilityList = () => {
     openModal(
       'Approve Eligible List',
@@ -104,8 +225,17 @@ ${rows}
   return (
     <div className="page-content">
       <div className="alert alert-info">
-        <i className="fas fa-info-circle" /> Generate list of eligible students for the selected examination. Eligibility is checked against attendance ≥ 75%, fee status, detained and inactive status.
-        {currentMode !== 'autonomous' ? ' This list can also be exported for university exam form submission.' : ''}
+        <i className="fas fa-info-circle" /> Generate list of eligible students for the selected examination. Eligibility is checked against attendance ≥ {criteria.minAttendance}%, fee status, detained and inactive status — configurable via Set Eligibility Criteria.
+      </div>
+      <div className="eligibility-summary-grid">
+        {summaryCards.map((card) => (
+          <div key={card.label} className={`stat-card eligibility-stat-card stat-${card.tone}`}>
+            <div className="icon"><i className={`fas ${card.icon}`} /></div>
+            <div className="label">{card.label}</div>
+            <div className="value">{card.value}</div>
+            <div className="sub">{card.sub}</div>
+          </div>
+        ))}
       </div>
       <div className="filter-bar">
         <select className="form-control" value={currentExamLabel} onChange={(e) => openExam(e.target.value)}>
@@ -127,17 +257,12 @@ ${rows}
             <option key={sem} value={sem}>Sem {sem}</option>
           ))}
         </select>
-        <span className="chip"><i className="fas fa-check-circle" style={{ color: '#059669' }} /> {eligibleCount} Eligible</span>
-        <span className="chip"><i className="fas fa-times-circle" style={{ color: '#dc2626' }} /> {notEligibleCount} Not Eligible</span>
-        <span className="chip"><i className="fas fa-clock" /> Attendance ≥ 75%</span>
-        {currentMode !== 'autonomous' && (
-          <button className="btn btn-sm" onClick={() => downloadEligibilityReport('university')}>
-            <i className="fas fa-file-export" /> Export for University Exam Form
-          </button>
-        )}
+        <span className="chip"><i className="fas fa-clock" /> Attendance ≥ {criteria.minAttendance}%</span>
+        <button className="btn btn-warning btn-sm" style={{ marginLeft: 'auto' }} onClick={openCriteriaModal}>
+          <i className="fas fa-sliders-h" /> Set Eligibility Criteria
+        </button>
         <button
           className="btn btn-primary btn-sm"
-          style={{ marginLeft: 'auto' }}
           onClick={regenerateEligibleList}
           disabled={approved}
           title={approved ? 'List is approved and locked — regenerate is unavailable until re-opened' : undefined}
@@ -168,17 +293,29 @@ ${rows}
           <div className="table-wrap">
             <table>
               <thead>
-                <tr><th>Student ID</th><th>Name</th><th>Program</th><th>Program Code</th><th>Sem</th><th>Status</th><th>Eligibility</th><th>Select</th></tr>
+                <tr><th>Select</th><th>Student ID</th><th>Name</th><th>Program</th><th>Program Code</th><th>Sem</th><th>Status</th><th>Eligibility</th><th></th></tr>
               </thead>
               <tbody>
                 {displayStudents.length === 0 && (
-                  <tr><td colSpan={8} className="text-center text-muted" style={{ padding: 20 }}>No students match this Program/Semester filter.</td></tr>
+                  <tr><td colSpan={9} className="text-center text-muted" style={{ padding: 20 }}>No students match this Program/Semester filter.</td></tr>
                 )}
                 {displayStudents.map((s) => {
-                  const { eligible, reasons, overridden } = effectiveEligibility(s, overrides);
+                  const { eligible, reasons, overridden } = effectiveEligibility(s, overrides, criteria);
                   const statusBadge = s.status === 'Active' ? 'badge-success' : s.status === 'Inactive' ? 'badge-neutral' : 'badge-danger';
                   return (
                     <tr key={s.id}>
+                      <td>
+                        <input
+                          type="checkbox"
+                          checked={eligible}
+                          disabled={approved}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setOverride(s.id, checked);
+                            showToast((checked ? s.name + ' marked Eligible' : s.name + ' marked Not Eligible') + ' (manual override)');
+                          }}
+                        />
+                      </td>
                       <td>{s.id}</td>
                       <td>{s.name}</td>
                       <td>{s.program}</td>
@@ -191,16 +328,9 @@ ${rows}
                         {overridden && <div className="text-muted" style={{ fontSize: 10, fontStyle: 'italic' }}>Manually overridden</div>}
                       </td>
                       <td>
-                        <input
-                          type="checkbox"
-                          checked={eligible}
-                          disabled={approved}
-                          onChange={(e) => {
-                            const checked = e.target.checked;
-                            setOverride(s.id, checked);
-                            showToast((checked ? s.name + ' marked Eligible' : s.name + ' marked Not Eligible') + ' (manual override)');
-                          }}
-                        />
+                        <button className="btn btn-sm" onClick={() => viewStudentModal(s)}>
+                          <i className="fas fa-eye" /> View
+                        </button>
                       </td>
                     </tr>
                   );

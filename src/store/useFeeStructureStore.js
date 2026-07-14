@@ -32,8 +32,86 @@ const INITIAL_FEE_STRUCTURES = {
 // structure yet.
 const EMPTY_STRUCTURE = Object.freeze({ published: false, registrationStart: '', registrationEnd: '', lateFine: 0, subjectFees: Object.freeze({}) });
 
+// ---- Program × Semester-Type fee structure (head-wise) ----
+// A separate, program-scoped fee schedule (Tuition/Exam/Library/Lab Fee
+// etc., one column per semester of the selected Odd/Even type) — this is
+// the college's own fee structure, not the per-exam per-subject prices
+// above. Lives entirely on its own admin UI (Fee Structure page); not
+// consumed by Registration/Exam Registration, which still price by
+// exam-subject via `feeStructures`/`subjectFees` above.
+export const SEM_TYPES = { odd: [1, 3, 5, 7], even: [2, 4, 6, 8] };
+
+function programFeeKey(program, semType) {
+  return `${program}|${semType}`;
+}
+
+// One seeded example so the page has something real to show immediately —
+// every other Program/Sem Type combination starts with no structure at all
+// until Exam Branch creates one.
+const INITIAL_PROGRAM_FEE_STRUCTURES = {
+  [programFeeKey('B.E. Computer', 'odd')]: {
+    published: true,
+    feeHeads: [
+      { name: 'Tuition Fee', amounts: { 1: 28000, 3: 30000, 5: 32000, 7: 34000 } },
+      { name: 'Exam Fee', amounts: { 1: 1500, 3: 1500, 5: 1800, 7: 1800 } },
+      { name: 'Library Fee', amounts: { 1: 800, 3: 800, 5: 800, 7: 800 } },
+      { name: 'Lab Fee', amounts: { 1: 2000, 3: 2200, 5: 2500, 7: 2500 } },
+    ],
+  },
+};
+
 export const useFeeStructureStore = create((set, get) => ({
   feeStructures: INITIAL_FEE_STRUCTURES,
+  programFeeStructures: INITIAL_PROGRAM_FEE_STRUCTURES,
+
+  getProgramFeeStructure(program, semType) {
+    return get().programFeeStructures[programFeeKey(program, semType)] || null;
+  },
+
+  createProgramFeeStructure(program, semType) {
+    set((state) => {
+      const k = programFeeKey(program, semType);
+      if (state.programFeeStructures[k]) return state;
+      return { programFeeStructures: { ...state.programFeeStructures, [k]: { published: false, feeHeads: [] } } };
+    });
+  },
+
+  addProgramFeeHead(program, semType, headName) {
+    set((state) => {
+      const k = programFeeKey(program, semType);
+      const structure = state.programFeeStructures[k] || { published: false, feeHeads: [] };
+      if (structure.feeHeads.some((h) => h.name.toLowerCase() === headName.toLowerCase())) return state;
+      return { programFeeStructures: { ...state.programFeeStructures, [k]: { ...structure, feeHeads: [...structure.feeHeads, { name: headName, amounts: {} }] } } };
+    });
+  },
+
+  removeProgramFeeHead(program, semType, headName) {
+    set((state) => {
+      const k = programFeeKey(program, semType);
+      const structure = state.programFeeStructures[k];
+      if (!structure) return state;
+      return { programFeeStructures: { ...state.programFeeStructures, [k]: { ...structure, feeHeads: structure.feeHeads.filter((h) => h.name !== headName) } } };
+    });
+  },
+
+  setProgramFeeAmount(program, semType, headName, sem, amount) {
+    set((state) => {
+      const k = programFeeKey(program, semType);
+      const structure = state.programFeeStructures[k];
+      if (!structure) return state;
+      const feeHeads = structure.feeHeads.map((h) => (h.name === headName ? { ...h, amounts: { ...h.amounts, [sem]: amount } } : h));
+      return { programFeeStructures: { ...state.programFeeStructures, [k]: { ...structure, feeHeads } } };
+    });
+  },
+
+  publishProgramFeeStructure(program, semType) {
+    set((state) => {
+      const k = programFeeKey(program, semType);
+      const structure = state.programFeeStructures[k];
+      if (!structure) return state;
+      return { programFeeStructures: { ...state.programFeeStructures, [k]: { ...structure, published: true } } };
+    });
+  },
 
   getStructure(examLabel) {
     return get().feeStructures[examLabel] || EMPTY_STRUCTURE;

@@ -1,4 +1,3 @@
-import { useAuthStore } from '../../store/useAuthStore.js';
 import { useResultStore, RESULT_EXAM_SESSIONS } from '../../store/useResultStore.js';
 import { useModal } from '../../lib/ModalProvider.jsx';
 import { useToast } from '../../lib/ToastProvider.jsx';
@@ -9,7 +8,6 @@ import { getExamResultSummary } from '../../data/resultHelpers.js';
 export default function ResultFreeze() {
   const { showActionModal } = useModal();
   const { showToast } = useToast();
-  const currentMode = useAuthStore((s) => s.currentMode);
   const selectedResultExam = useResultStore((s) => s.selectedResultExam);
   const resultReviewSubjectFilter = useResultStore((s) => s.resultReviewSubjectFilter);
   const changeResultExam = useResultStore((s) => s.changeResultExam);
@@ -18,9 +16,7 @@ export default function ResultFreeze() {
   const session = RESULT_EXAM_SESSIONS.find((e) => e.id === selectedResultExam) || RESULT_EXAM_SESSIONS[0];
   const modeAlert = !session.live
     ? `${selectedResultExam} — already reviewed, frozen and declared. Shown here for historical reference.`
-    : currentMode === 'affiliated'
-      ? 'University result imported. Review and lock the student/subject mapping before declaration.'
-      : 'Results calculated. Review and freeze before declaration.';
+    : 'Results calculated. Review and freeze before declaration.';
   const summary = getExamResultSummary(selectedResultExam);
 
   const allEntries = [];
@@ -61,7 +57,7 @@ export default function ResultFreeze() {
   const { query: query3, setQuery: setQuery3, filtered: displayStudentSummary } = useTableSearch(rankedStudentSummary, (s) => `${s.name} ${s.id}`);
   const { query: query2, setQuery: setQuery2, filtered: displayRankedEntries } = useTableSearch(rankedEntries, (e) => `${e.studentName} ${e.studentId}`);
 
-  const gradeColor = (grade) => (grade.startsWith('A') ? '#059669' : grade === 'B+' ? '#0284c7' : grade === 'B' ? '#ca8a04' : grade === 'F' ? '#dc2626' : 'var(--text)');
+  const gradeColor = (grade) => (grade.startsWith('A') ? 'var(--success)' : grade === 'B+' ? 'var(--info)' : grade === 'B' ? '#ca8a04' : grade === 'F' ? 'var(--danger)' : 'var(--text)');
 
   const applyModeration = () => {
     showActionModal('Apply Moderation', 'Apply grace marks or moderation rules across subjects before freezing the result? This adjusts borderline pass/fail cases per institution policy.', {
@@ -73,7 +69,7 @@ export default function ResultFreeze() {
   const freezeResult = () => {
     showActionModal('Confirm Result Freeze', 'Once frozen, results cannot be modified without proper authorization. Are you sure?', {
       icon: 'fa-exclamation-triangle',
-      iconColor: '#d97706',
+      iconColor: 'var(--warning)',
       confirmLabel: 'Freeze Result',
       confirmIcon: 'fa-lock',
       confirmClass: 'btn-success',

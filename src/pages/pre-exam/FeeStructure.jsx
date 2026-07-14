@@ -1,237 +1,252 @@
 import { useState } from 'react';
-import { eligibilityExams } from '../../data/eligibilityExams.js';
-import { useAuthStore } from '../../store/useAuthStore.js';
-import { useFeeStructureStore } from '../../store/useFeeStructureStore.js';
-import { useSubjectCatalogStore } from '../../store/useSubjectCatalogStore.js';
+import { getAllProgramShortNames } from '../../data/programs.js';
+import { SEM_TYPES, useFeeStructureStore } from '../../store/useFeeStructureStore.js';
 import { useToast } from '../../lib/ToastProvider.jsx';
 import { useModal } from '../../lib/ModalProvider.jsx';
-import { toISODate, fromISODate } from '../../lib/demoDate.js';
 
-// Add Subject form — its own component so its draft fields (name/code/
-// program/fee) reset cleanly on every successful add without touching the
-// page's own state. Program is a dropdown of programs that already have
-// subjects on this exam (not free text) since a genuinely new program would
-// also need an entry in data/programs.js's seat-number-code mapping —
-// out of scope for "add a subject to price."
-function AddSubjectForm({ examLabel, programs }) {
-  const { showToast } = useToast();
-  const addSubject = useSubjectCatalogStore((s) => s.addSubject);
-  const setSubjectFee = useFeeStructureStore((s) => s.setSubjectFee);
-  const [name, setName] = useState('');
-  const [code, setCode] = useState('');
-  const [program, setProgram] = useState(programs[0] || '');
-  const [fee, setFee] = useState('');
+const SEM_TYPE_LABEL = { odd: 'Odd Semesters (1, 3, 5, 7)', even: 'Even Semesters (2, 4, 6, 8)' };
 
-  const handleAdd = () => {
-    const trimmedName = name.trim();
-    const trimmedCode = code.trim().toUpperCase();
-    if (!trimmedName || !trimmedCode || !program) {
-      showToast('Enter a subject name, code and program before adding');
-      return;
-    }
-    const error = addSubject(examLabel, { code: trimmedCode, name: trimmedName, program });
-    if (error) {
-      showToast(error);
-      return;
-    }
-    if (fee) setSubjectFee(examLabel, trimmedCode, Number(fee) || 0);
-    showToast(`${trimmedName} (${trimmedCode}) added to ${examLabel}`);
-    setName('');
-    setCode('');
-    setFee('');
-  };
-
-  return (
-    <div className="filter-bar" style={{ marginBottom: 0 }}>
-      <input className="form-control" style={{ minWidth: 200 }} placeholder="Subject name" value={name} onChange={(e) => setName(e.target.value)} />
-      <input className="form-control" style={{ width: 120, fontFamily: 'monospace' }} placeholder="Code" value={code} onChange={(e) => setCode(e.target.value)} />
-      <select className="form-control" value={program} onChange={(e) => setProgram(e.target.value)}>
-        {programs.map((p) => (
-          <option key={p}>{p}</option>
-        ))}
-      </select>
-      <input type="number" className="form-control" style={{ width: 110 }} placeholder="Fee (₹)" min="0" step="50" value={fee} onChange={(e) => setFee(e.target.value)} />
-      <button className="btn btn-sm btn-primary" onClick={handleAdd}>
-        <i className="fas fa-plus" /> Add Subject
-      </button>
-    </div>
-  );
-}
-
-// Declares the fee structure for an exam — a fee head per subject (not one
-// flat fee for the whole exam) plus the registration window and late fine —
-// and publishes it so the student portal's Exam Registration page can show
-// and charge it. Sits before Registration in the Pre-Exam flow: nothing on
-// Registration or the student side can show a real amount until this page
-// has set one.
+// The college's own head-wise fee schedule — scoped to a single Program +
+// Semester Type (Odd/Even) at a time, one column per semester of that type.
+// Only the selected Program/Sem Type's structure is ever shown (never the
+// whole catalog at once); if none exists yet for that combination, an empty
+// state offers to create one.
 export default function FeeStructure() {
-  const { showActionModal } = useModal();
   const { showToast } = useToast();
-  const currentExamLabel = useAuthStore((s) => s.currentExamLabel);
-  const openExam = useAuthStore((s) => s.openExam);
-  const structure = useFeeStructureStore((s) => s.getStructure(currentExamLabel));
-  const setSubjectFee = useFeeStructureStore((s) => s.setSubjectFee);
-  const setWindow = useFeeStructureStore((s) => s.setWindow);
-  const publish = useFeeStructureStore((s) => s.publish);
+  const { showActionModal } = useModal();
+  const programs = getAllProgramShortNames();
+  const [program, setProgram] = useState(programs[0]);
+  const [semType, setSemType] = useState('odd');
+  const [headName, setHeadName] = useState('');
 
-  const subjects = useSubjectCatalogStore((s) => s.getSubjects(currentExamLabel));
-  const byProgram = subjects.reduce((groups, s) => {
-    const key = s.program || 'General';
-    (groups[key] = groups[key] || []).push(s);
-    return groups;
+  const programFeeStructures = useFeeStructureStore((s) => s.programFeeStructures);
+  const structure = useFeeStructureStore((s) => s.getProgramFeeStructure(program, semType));
+  const createStructure = useFeeStructureStore((s) => s.createProgramFeeStructure);
+  const addFeeHead = useFeeStructureStore((s) => s.addProgramFeeHead);
+  const removeFeeHead = useFeeStructureStore((s) => s.removeProgramFeeHead);
+  const setAmount = useFeeStructureStore((s) => s.setProgramFeeAmount);
+  const publish = useFeeStructureStore((s) => s.publishProgramFeeStructure);
+
+  const semesters = SEM_TYPES[semType];
+  const feeHeads = structure?.feeHeads || [];
+  const createdPrograms = new Set(Object.keys(programFeeStructures).map((key) => key.split('|')[0])).size;
+  const totalFeeHeads = Object.values(programFeeStructures).reduce((sum, item) => sum + (item.feeHeads?.length || 0), 0);
+  const summaryCards = [
+    {
+      label: 'Total Programs',
+      value: programs.length,
+      sub: 'Programs available in the catalog',
+      icon: 'fa-layer-group',
+    },
+    {
+      label: 'Fee Structures Created',
+      value: createdPrograms,
+      sub: 'Programs with at least one fee structure',
+      icon: 'fa-check-circle',
+    },
+    {
+      label: 'Pending Fee Structures',
+      value: programs.length - createdPrograms,
+      sub: 'Programs still waiting for setup',
+      icon: 'fa-clock',
+    },
+    {
+      label: 'Fee Heads',
+      value: totalFeeHeads,
+      sub: 'All fee heads across created structures',
+      icon: 'fa-list',
+    },
+  ];
+  const totalsBySem = semesters.reduce((acc, sem) => {
+    acc[sem] = feeHeads.reduce((sum, h) => sum + (h.amounts[sem] || 0), 0);
+    return acc;
   }, {});
-  const programs = Object.keys(byProgram);
-  const totalSubjects = subjects.length;
-  const pricedSubjects = subjects.filter((s) => (structure.subjectFees[s.code] || 0) > 0).length;
 
-  const handleWindowChange = (field, value) => {
-    setWindow(currentExamLabel, { registrationStart: structure.registrationStart, registrationEnd: structure.registrationEnd, lateFine: structure.lateFine, [field]: value });
+  const handleAddHead = () => {
+    const trimmed = headName.trim();
+    if (!trimmed) {
+      showToast('Enter a fee head name');
+      return;
+    }
+    addFeeHead(program, semType, trimmed);
+    showToast(`${trimmed} added`);
+    setHeadName('');
   };
 
-  // Each fee input already writes to the store on every keystroke — there's
-  // no separate draft to commit. This button exists as a visible save
-  // affordance (so there's something concrete to click after editing fees),
-  // not because anything would otherwise be lost by navigating away.
-  const saveFees = () => {
-    showToast(`Fee structure saved — ${pricedSubjects} / ${totalSubjects} subjects priced`);
+  const handleRemoveHead = (name) => {
+    showActionModal('Remove Fee Head', `Remove "${name}" from this fee structure?`, {
+      icon: 'fa-trash',
+      iconColor: 'var(--danger)',
+      confirmLabel: 'Remove',
+      confirmClass: 'btn-danger',
+      confirmIcon: 'fa-trash',
+      onConfirm: () => {
+        removeFeeHead(program, semType, name);
+        showToast(name + ' removed');
+      },
+    });
   };
 
   const publishStructure = () => {
-    if (pricedSubjects === 0) {
-      showToast('Set at least one subject fee before publishing');
+    if (feeHeads.length === 0) {
+      showToast('Add at least one fee head before publishing');
       return;
     }
-    if (!structure.registrationStart || !structure.registrationEnd) {
-      showToast('Set the registration window (start and end date) before publishing');
-      return;
-    }
-    showActionModal('Publish Fee Structure', `Publish ${currentExamLabel}'s fee structure (${pricedSubjects} of ${totalSubjects} subjects priced) to the student portal? Students will immediately be able to select subjects and pay.`, {
+    showActionModal('Publish Fee Structure', `Publish the ${program} — ${SEM_TYPE_LABEL[semType]} fee structure?`, {
       icon: 'fa-bullhorn',
       confirmLabel: 'Publish',
       confirmIcon: 'fa-check',
       onConfirm: () => {
-        publish(currentExamLabel);
-        showToast('Fee structure published to the student portal');
+        publish(program, semType);
+        showToast('Fee structure published');
       },
     });
   };
 
   return (
     <div className="page-content">
+      <div className="stats-grid" style={{ marginBottom: 16 }}>
+        {summaryCards.map((card) => (
+          <div key={card.label} className="stat-card">
+            <div className="icon">
+              <i className={`fas ${card.icon}`} />
+            </div>
+            <div className="label">{card.label}</div>
+            <div className="value">{card.value}</div>
+            <div className="sub">{card.sub}</div>
+          </div>
+        ))}
+      </div>
       <div className="alert alert-info">
-        <i className="fas fa-info-circle" /> Declare a fee head for every subject, set the registration window and late fine, then publish. Students pick their own subjects on the Exam Registration page and pay the total for what they select —
-        nothing shows there until this is published.
+        <i className="fas fa-info-circle" /> Set the head-wise fee structure for a program — one column per semester of the selected Odd/Even type. Only the selected program's structure is shown here; switch Program or Sem Type to view or
+        create another.
       </div>
       <div className="filter-bar">
-        <select className="form-control" value={currentExamLabel} onChange={(e) => openExam(e.target.value)}>
-          {Object.keys(eligibilityExams).map((key) => (
-            <option key={key} value={key}>
-              {key}
+        <select className="form-control" value={program} onChange={(e) => setProgram(e.target.value)}>
+          {programs.map((p) => (
+            <option key={p} value={p}>
+              {p}
             </option>
           ))}
         </select>
-        <span className="chip">
-          <i className="fas fa-list-check" /> {pricedSubjects} / {totalSubjects} subjects priced
-        </span>
-        {structure.published ? (
-          <span className="badge badge-success" style={{ padding: '6px 10px' }}>
-            <i className="fas fa-check-circle" /> Published to Students
-          </span>
-        ) : (
-          <button className="btn btn-sm btn-primary" style={{ marginLeft: 'auto' }} onClick={publishStructure}>
-            <i className="fas fa-bullhorn" /> Publish Fee Structure
-          </button>
-        )}
+        <select className="form-control" value={semType} onChange={(e) => setSemType(e.target.value)}>
+          <option value="odd">Odd Semesters (1, 3, 5, 7)</option>
+          <option value="even">Even Semesters (2, 4, 6, 8)</option>
+        </select>
+        {structure &&
+          (structure.published ? (
+            <span className="badge badge-success" style={{ padding: '6px 10px' }}>
+              <i className="fas fa-check-circle" /> Published
+            </span>
+          ) : (
+            <button className="btn btn-sm btn-primary" style={{ marginLeft: 'auto' }} onClick={publishStructure}>
+              <i className="fas fa-bullhorn" /> Publish Fee Structure
+            </button>
+          ))}
       </div>
 
-      <div className="card" style={{ marginBottom: 16 }}>
-        <div className="card-header">
-          <h3>
-            <i className="fas fa-calendar-alt" /> Registration Window
-          </h3>
-        </div>
-        <div className="card-body">
-          <div className="form-row">
-            <div className="form-group">
-              <label>Registration Start Date</label>
-              <input type="date" className="form-control" value={toISODate(structure.registrationStart)} onChange={(e) => handleWindowChange('registrationStart', fromISODate(e.target.value))} />
-            </div>
-            <div className="form-group">
-              <label>Registration End Date</label>
-              <input type="date" className="form-control" value={toISODate(structure.registrationEnd)} onChange={(e) => handleWindowChange('registrationEnd', fromISODate(e.target.value))} />
-            </div>
-            <div className="form-group">
-              <label>Late Fine (₹, after end date)</label>
-              <input type="number" className="form-control" min="0" value={structure.lateFine} onChange={(e) => handleWindowChange('lateFine', Number(e.target.value) || 0)} />
-            </div>
-          </div>
-          <p className="text-muted" style={{ fontSize: 12, margin: 0 }}>
-            Students can still register and pay after the end date, but the late fine is added on top. Payment closes entirely one day before a student's earliest selected subject's exam date, regardless of the window above.
-          </p>
-        </div>
-      </div>
-
-      {programs.length > 0 && (
-        <div className="card" style={{ marginBottom: 16 }}>
-          <div className="card-header">
-            <h3>
-              <i className="fas fa-plus-circle" /> Add Subject
-            </h3>
-          </div>
+      {!structure ? (
+        <div className="card">
           <div className="card-body">
-            <AddSubjectForm examLabel={currentExamLabel} programs={programs} />
+            <div className="text-center empty-state">
+              <i className="fas fa-file-invoice-dollar" />
+              <p>
+                No fee structure created yet for <strong>{program}</strong> — {SEM_TYPE_LABEL[semType]}.
+              </p>
+              <button className="btn btn-primary mt-2" onClick={() => createStructure(program, semType)}>
+                <i className="fas fa-plus" /> Add Fee Structure
+              </button>
+            </div>
           </div>
         </div>
+      ) : (
+        <>
+          <div className="card" style={{ marginBottom: 16 }}>
+            <div className="card-header">
+              <h3>
+                <i className="fas fa-plus-circle" /> Add Fee Head
+              </h3>
+            </div>
+            <div className="card-body">
+              <div className="filter-bar" style={{ marginBottom: 0 }}>
+                <input
+                  className="form-control"
+                  style={{ minWidth: 220 }}
+                  placeholder="Fee head name (e.g. Tuition Fee)"
+                  value={headName}
+                  onChange={(e) => setHeadName(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && handleAddHead()}
+                />
+                <button className="btn btn-sm btn-primary" onClick={handleAddHead}>
+                  <i className="fas fa-plus" /> Add Fee Head
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="card">
+            <div className="card-header">
+              <h3>
+                <i className="fas fa-graduation-cap" /> {program} — {SEM_TYPE_LABEL[semType]}
+              </h3>
+            </div>
+            <div className="card-body">
+              {feeHeads.length === 0 ? (
+                <div className="text-center empty-state">
+                  <i className="fas fa-list" />
+                  <p>No fee heads added yet. Add one above (e.g. Tuition Fee, Exam Fee, Library Fee, Lab Fee).</p>
+                </div>
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Fee Head</th>
+                        {semesters.map((sem) => (
+                          <th key={sem}>Sem {sem} (₹)</th>
+                        ))}
+                        <th></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {feeHeads.map((h) => (
+                        <tr key={h.name}>
+                          <td style={{ fontWeight: 600 }}>{h.name}</td>
+                          {semesters.map((sem) => (
+                            <td key={sem}>
+                              <input
+                                type="number"
+                                className="form-control"
+                                style={{ width: 110 }}
+                                min="0"
+                                step="50"
+                                value={h.amounts[sem] || 0}
+                                onChange={(e) => setAmount(program, semType, h.name, sem, Number(e.target.value) || 0)}
+                              />
+                            </td>
+                          ))}
+                          <td>
+                            <button className="btn btn-sm" onClick={() => handleRemoveHead(h.name)} title="Remove fee head">
+                              <i className="fas fa-trash" />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                      <tr style={{ fontWeight: 700, background: 'var(--card-alt)' }}>
+                        <td>Total</td>
+                        {semesters.map((sem) => (
+                          <td key={sem}>₹{totalsBySem[sem]}</td>
+                        ))}
+                        <td></td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        </>
       )}
-
-      {Object.entries(byProgram).map(([program, progSubjects]) => (
-        <div className="card" style={{ marginBottom: 16 }} key={program}>
-          <div className="card-header">
-            <h3>
-              <i className="fas fa-graduation-cap" /> {program}
-            </h3>
-          </div>
-          <div className="card-body">
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Subject</th>
-                    <th>Code</th>
-                    <th>Fee Head (₹)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {progSubjects.map((s) => (
-                    <tr key={s.code}>
-                      <td>{s.name}</td>
-                      <td style={{ fontFamily: 'monospace' }}>{s.code}</td>
-                      <td>
-                        <input
-                          type="number"
-                          className="form-control"
-                          style={{ width: 120 }}
-                          min="0"
-                          step="50"
-                          value={structure.subjectFees[s.code] || 0}
-                          onChange={(e) => setSubjectFee(currentExamLabel, s.code, Number(e.target.value) || 0)}
-                        />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      ))}
-
-      <div className="flex-between">
-        <span />
-        <button className="btn btn-primary" onClick={saveFees}>
-          <i className="fas fa-save" /> Save Fees
-        </button>
-      </div>
     </div>
   );
 }

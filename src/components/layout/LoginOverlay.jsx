@@ -51,7 +51,7 @@ export default function LoginOverlay() {
           <h1>
             Smart Exams, <span>Simplified</span> Management
           </h1>
-          <p>One platform for exam branch, invigilators, evaluators and students — configurable for Autonomous, Affiliated and Hybrid colleges.</p>
+          <p>One platform for exam branch, invigilators, evaluators and students — from exam creation to result declaration.</p>
         </div>
 
         <div className="login-card-wrap">

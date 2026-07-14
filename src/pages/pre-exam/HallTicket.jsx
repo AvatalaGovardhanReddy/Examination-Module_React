@@ -4,7 +4,7 @@ import { studentPastHallTickets } from '../../data/studentHistory.js';
 import { getRegistrationRoster } from '../../lib/registration.js';
 import { computeSeatNumbers } from '../../lib/seatNumbers.js';
 import { downloadHallTicket, downloadPastHallTicket } from '../../lib/hallTicket.js';
-import { CURRENT_STUDENT_ID, MODE_INFO, useAuthStore } from '../../store/useAuthStore.js';
+import { CURRENT_STUDENT_ID, useAuthStore } from '../../store/useAuthStore.js';
 import { useEligibilityStore } from '../../store/useEligibilityStore.js';
 import { useRegistrationStore } from '../../store/useRegistrationStore.js';
 import { useHallTicketStore } from '../../store/useHallTicketStore.js';
@@ -18,7 +18,6 @@ export default function HallTicket() {
   const { showActionModal } = useModal();
   const { showToast } = useToast();
   const currentExamLabel = useAuthStore((s) => s.currentExamLabel);
-  const currentMode = useAuthStore((s) => s.currentMode);
   const openExam = useAuthStore((s) => s.openExam);
   const loggedInUser = useAuthStore((s) => s.loggedInUser);
   const eligibilityOverrides = useEligibilityStore((s) => s.overrides);
@@ -68,13 +67,6 @@ export default function HallTicket() {
   // would shift depending on which filter happened to be applied.
   const seatNumbers = computeSeatNumbers(roster, currentExamLabel);
 
-  const isAffiliated = currentMode === 'affiliated';
-  const modeAlert = isAffiliated
-    ? 'Affiliated: Import university hall ticket numbers or PDFs and map them to students.'
-    : currentMode === 'hybrid'
-      ? 'Hybrid: Generate hall tickets in ERP for internal subjects; import university hall ticket data for external subjects.'
-      : 'Autonomous: Generate hall ticket numbers and PDFs directly in ERP. Supports QR/barcode.';
-
   const searchRows = isStudent
     ? [...myTickets.map(({ examLabel, s }) => ({ kind: 'live', examLabel, s })), ...pastTickets.map((t) => ({ kind: 'past', t }))]
     : displayRoster.map((s) => ({ kind: 'roster', s }));
@@ -91,13 +83,13 @@ export default function HallTicket() {
     // subject on the exam's timetable — so the hall ticket lists exactly
     // what they applied and paid for.
     const registeredSlots = getSlots(label).filter((slot) => s.subjectCodes.includes(slot.code));
-    downloadHallTicket({ student: s, examLabel: label, seatNumber, mode: MODE_INFO[currentMode], timetableSlots: registeredSlots, showToast });
+    downloadHallTicket({ student: s, examLabel: label, seatNumber, timetableSlots: registeredSlots, showToast });
   };
 
   return (
     <div className="page-content">
       <div className="alert alert-info">
-        <i className="fas fa-info-circle" /> {isStudent ? 'Download your hall ticket(s) below — every exam you have registered for, past and present. Carry it along with a valid photo ID to every exam session.' : modeAlert}
+        <i className="fas fa-info-circle" /> {isStudent ? 'Download your hall ticket(s) below — every exam you have registered for, past and present. Carry it along with a valid photo ID to every exam session.' : 'Generate hall ticket numbers and PDFs directly in ERP. Supports QR/barcode.'}
       </div>
       {!isStudent && (
         <div className="filter-bar">
@@ -120,43 +112,27 @@ export default function HallTicket() {
               <option key={sem} value={sem}>Sem {sem}</option>
             ))}
           </select>
-          {!isAffiliated && (
-            <button
-              className="btn btn-primary btn-sm"
-              onClick={() => {
-                const pending = roster.filter((s) => s.approval === 'Approved' && !s.confirmed && !generatedIds.has(s.id));
-                showActionModal(
-                  'Generate All Hall Tickets',
-                  `Generate hall tickets for all ${roster.filter((s) => s.approval === 'Approved').length} fee-approved students of ${currentExamLabel}? This creates hall ticket numbers and PDFs for the whole batch in one go.`,
-                  {
-                    icon: 'fa-magic',
-                    confirmLabel: 'Generate All',
-                    confirmIcon: 'fa-check',
-                    onConfirm: () => {
-                      generateAll(currentExamLabel, pending.map((s) => s.id));
-                      showToast(pending.length + ' hall ticket(s) generated');
-                    },
+          <button
+            className="btn btn-primary btn-sm"
+            onClick={() => {
+              const pending = roster.filter((s) => s.approval === 'Approved' && !s.confirmed && !generatedIds.has(s.id));
+              showActionModal(
+                'Generate All Hall Tickets',
+                `Generate hall tickets for all ${roster.filter((s) => s.approval === 'Approved').length} fee-approved students of ${currentExamLabel}? This creates hall ticket numbers and PDFs for the whole batch in one go.`,
+                {
+                  icon: 'fa-magic',
+                  confirmLabel: 'Generate All',
+                  confirmIcon: 'fa-check',
+                  onConfirm: () => {
+                    generateAll(currentExamLabel, pending.map((s) => s.id));
+                    showToast(pending.length + ' hall ticket(s) generated');
                   },
-                );
-              }}
-            >
-              <i className="fas fa-magic" /> Generate All
-            </button>
-          )}
-          {currentMode !== 'autonomous' && (
-            <button
-              className={`btn ${isAffiliated ? 'btn-primary' : ''} btn-sm`}
-              onClick={() =>
-                showActionModal('Import University Hall Tickets', 'Select the university-provided hall ticket file (PDFs or numbers) to import and map to students.', {
-                  icon: 'fa-upload',
-                  confirmLabel: 'Choose File',
-                  confirmIcon: 'fa-upload',
-                })
-              }
-            >
-              <i className="fas fa-upload" /> Import University Hall Tickets
-            </button>
-          )}
+                },
+              );
+            }}
+          >
+            <i className="fas fa-magic" /> Generate All
+          </button>
           <button
             className="btn btn-sm"
             style={{ marginLeft: 'auto' }}

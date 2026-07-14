@@ -1,17 +1,14 @@
 import { useNavigate } from 'react-router-dom';
-import { useAuthStore } from '../../store/useAuthStore.js';
 import { useScrutinyStore } from '../../store/useScrutinyStore.js';
 import { useModal } from '../../lib/ModalProvider.jsx';
 import { useToast } from '../../lib/ToastProvider.jsx';
 import { useTableSearch } from '../../lib/useTableSearch.js';
 import SearchInput from '../../components/shared/SearchInput.jsx';
-import AffiliatedNotApplicable from '../../components/shared/AffiliatedNotApplicable.jsx';
 
 export default function Scrutiny() {
   const navigate = useNavigate();
   const { showActionModal } = useModal();
   const { showToast } = useToast();
-  const currentMode = useAuthStore((s) => s.currentMode);
   const scrutinyExams = useScrutinyStore((s) => s.scrutinyExams);
   const selectedScrutinyExam = useScrutinyStore((s) => s.selectedScrutinyExam);
   const selectedScrutinyStatus = useScrutinyStore((s) => s.selectedScrutinyStatus);
@@ -20,10 +17,7 @@ export default function Scrutiny() {
   const getScrutinyBundles = useScrutinyStore((s) => s.getScrutinyBundles);
   const scrutinyApproveAll = useScrutinyStore((s) => s.scrutinyApproveAll);
 
-  if (currentMode === 'affiliated') {
-    return <AffiliatedNotApplicable icon="fa-search" title="Scrutiny Not Required" message="University-evaluated marks are verified during result import mapping, not through college scrutiny." />;
-  }
-  const modeAlert = currentMode === 'hybrid' ? 'Hybrid mode: Verify marks submitted by evaluators for internal/practical bundles.' : 'Verify marks submitted by evaluators. Return for correction if needed.';
+  const modeAlert = 'Verify marks submitted by evaluators. Return for correction if needed.';
 
   const submittedBundles = getScrutinyBundles();
   const { query, setQuery, filtered: displayBundles } = useTableSearch(submittedBundles, (b) => `${b.id} ${b.evaluator} ${b.scrutiny}`);
